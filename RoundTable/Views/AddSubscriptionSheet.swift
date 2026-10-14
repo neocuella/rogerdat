@@ -36,9 +36,20 @@ struct AddSubscriptionSheet: View {
                 step = .signingIn
                 login.start()
             } else {
+                #if DEBUG
+                // Debug: ROUNDTABLE_ADD_SUBSCRIPTION=codex picks Codex; ROUNDTABLE_AUTOINSTALL=1 presses Install.
+                if ProcessInfo.processInfo.environment["ROUNDTABLE_ADD_SUBSCRIPTION"] == "codex" { provider = .codex }
+                if ProcessInfo.processInfo.environment["ROUNDTABLE_AUTOINSTALL"] != nil {
+                    Task {
+                        try? await Task.sleep(for: .seconds(3))
+                        if store.tools.state(provider) == .missing { await store.tools.install(provider) }
+                    }
+                }
+                #endif
                 existing = await store.detectExistingLogins()
             }
         }
+        .onChange(of: toolReady) { if toolReady { Task { existing = await store.detectExistingLogins() } } }
     }
 
     // MARK: Step 1
@@ -54,6 +65,9 @@ struct AddSubscriptionSheet: View {
                             Image(systemName: p.symbol).font(.title)
                             Text(p.displayName).font(.headline)
                             Text(p.planHint).font(.caption).foregroundStyle(.secondary)
+                            if store.tools.state(p) == .missing {
+                                Text("Installs \(p.toolName)").font(.caption2).foregroundStyle(.tint)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
@@ -66,12 +80,14 @@ struct AddSubscriptionSheet: View {
                 }
             }
 
+            ToolSetup(provider: provider)
+
             Text("You'll sign in with the account in your browser. The subscription is named by that account's email, "
                  + "so names stay free for your agents.")
                 .font(.callout).foregroundStyle(.secondary)
 
             let matches = existing.filter { $0.0 == provider }
-            if let (p, who) = matches.first {
+            if toolReady, let (p, who) = matches.first {
                 GroupBox {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -94,8 +110,14 @@ struct AddSubscriptionSheet: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                 Button("Sign In with \(provider.displayName)", action: startSignIn)
                     .keyboardShortcut(.defaultAction)
+                    .disabled(!toolReady)
             }
         }
+    }
+
+    /// Signing in runs the tool, so it has to be installed first.
+    private var toolReady: Bool {
+        if case .installed = store.tools.state(provider) { true } else { false }
     }
 
     // MARK: Step 2

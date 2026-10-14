@@ -27,6 +27,15 @@ struct AccountsView: View {
                            onRemove: { pendingRemoval = account },
                            onNewAgent: { newAgentRequest = NewAgentRequest(project: nil, account: account.id) })
             }
+            // The tool each listed subscription runs through: version, and Install or Update when needed.
+            let providers = Provider.allCases.filter { p in
+                store.accounts.contains { $0.provider == p && (only == nil || $0.id == only) }
+            }
+            if !providers.isEmpty {
+                Section("Command-line tool\(providers.count > 1 ? "s" : "")") {
+                    ForEach(providers) { ToolStatusRow(provider: $0) }
+                }
+            }
         }
         .navigationTitle(only.flatMap { store.account($0) }.map { "\($0.provider.displayName) subscription" } ?? "Subscriptions")
         .toolbar {

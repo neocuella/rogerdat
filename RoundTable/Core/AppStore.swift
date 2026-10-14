@@ -19,6 +19,8 @@ final class AppStore {
     var agents: [AgentConfig] = []
     var authStates: [UUID: AuthState] = [:]
     var dispatchSettings = DispatchSettings()
+    /// Whether `claude` and `codex` are on this Mac, and installing them when not.
+    let tools = ToolInstaller()
     /// Called when any agent finishes a turn (Dispatch uses it for spoken announcements).
     @ObservationIgnored var onAgentTurnEnded: ((UUID) -> Void)?
 
@@ -57,6 +59,7 @@ final class AppStore {
             MainActor.assumeIsolated { self?.stopAll() }
         }
         Task { await refreshAllAuth() }
+        Task { await tools.refresh() }
         #if DEBUG
         if ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO"] != nil { applyDemoStatuses() }
         #endif
@@ -146,7 +149,8 @@ final class AppStore {
     }
 
     func signIn(_ account: Account) {
-        let command = account.provider == .claude ? "claude auth login" : "codex login"
+        let exe = Shell.resolve(account.provider.binaryName).map(Shell.quote) ?? account.provider.binaryName
+        let command = account.provider == .claude ? "\(exe) auth login" : "\(exe) login"
         do {
             try Shell.openInTerminal(
                 command: "\(command); echo; echo 'Done. Return to Round Table and press Check.'",

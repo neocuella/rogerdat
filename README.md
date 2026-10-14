@@ -4,7 +4,7 @@ Native macOS app that runs many Claude Code and Codex agents at once, across sev
 
 ## Build and run
 
-Requires macOS 26, Xcode 26, xcodegen (`brew install xcodegen`), and the `claude` and `codex` CLIs on your shell PATH.
+Requires macOS 26, Xcode 26 and xcodegen (`brew install xcodegen`). The `claude` and `codex` CLIs are found on your shell PATH or in `~/.local/bin`; if one is missing, the app installs it with the official installer when you add a subscription.
 
 ```bash
 xcodegen generate
@@ -30,7 +30,7 @@ The sidebar follows that order: Subscriptions, Projects (with their agents insid
 
 ## First run
 
-1. Add a subscription (+ next to Subscriptions): pick Claude or Codex and sign in in the browser. If a CLI is already signed in on this Mac, the app offers to use it.
+1. Add a subscription (+ next to Subscriptions): pick Claude or Codex and sign in in the browser. If Claude Code or Codex CLI isn't installed, the sheet offers to install it first (no Terminal or password). Each subscription's page shows its tool's version, with Update for Codex (Claude Code updates itself). If a CLI is already signed in on this Mac, the app offers to use it.
 2. Add a project folder (folder + next to Projects).
 3. Create an agent (person + on a project): name, subscription, new or existing thread, focus, permissions, model.
 

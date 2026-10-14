@@ -370,7 +370,8 @@ final class AgentRuntime {
               let account = store.account(agent.accountID),
               let project = store.project(agent.projectID) else { return }
         stop()
-        let exe = account.provider.binaryName
+        // Full path: a Terminal shell may not list the folder the app installed it in.
+        let exe = Shell.resolve(account.provider.binaryName).map(Shell.quote) ?? account.provider.binaryName
         let command: String
         if let sid = agent.sessionID {
             command = account.provider == .claude ? "\(exe) --resume \(sid)" : "\(exe) resume \(sid)"
@@ -541,7 +542,7 @@ final class AgentRuntime {
     }
 
     private func launchClaude(agent: AgentConfig, account: Account, project: Project) -> Bool {
-        guard let exe = Shell.resolve("claude") else { fail("claude not found in PATH"); return false }
+        guard let exe = Shell.resolve("claude") else { fail("Claude Code isn't installed on this Mac. Install it from this agent's subscription page."); return false }
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
         if let sid = agent.sessionID {
             args += ["--resume", sid]
@@ -675,7 +676,7 @@ final class AgentRuntime {
     // MARK: Codex
 
     private func runCodexTurn(_ text: String, agent: AgentConfig, account: Account, project: Project) {
-        guard let exe = Shell.resolve("codex") else { fail("codex not found in PATH"); return }
+        guard let exe = Shell.resolve("codex") else { fail("Codex CLI isn't installed on this Mac. Install it from this agent's subscription page."); return }
         var args: [String]
         if let sid = agent.sessionID {
             args = ["exec", "resume", sid]

@@ -22,8 +22,41 @@ nonisolated enum Shell {
         return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     }()
 
+    /// The login PATH plus the folders the official installers use, which a shell started before
+    /// the install (or one whose profile wasn't updated) doesn't list.
+    static var searchPATH: String {
+        #if DEBUG
+        if let home = toolsHome { return "\(home)/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin" }
+        #endif
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let extras = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
+        var dirs = loginPATH.split(separator: ":").map(String.init)
+        for dir in extras where !dirs.contains(dir) { dirs.append(dir) }
+        return dirs.joined(separator: ":")
+    }
+
+    /// For running the tools and their installers outside any subscription: the user's own
+    /// environment minus anything inherited from an agent session.
+    static var toolEnvironment: [String: String] {
+        var env = ProcessInfo.processInfo.environment.filter { key, _ in
+            !(key.hasPrefix("CLAUDE") || key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CODEX_")
+              || key == "AI_AGENT" || key == "BAGGAGE" || key.hasPrefix("__CF"))
+        }
+        env["PATH"] = searchPATH
+        #if DEBUG
+        if let home = toolsHome { env["HOME"] = home }
+        #endif
+        return env
+    }
+
+    #if DEBUG
+    /// Debug: ROUNDTABLE_TOOLS_HOME=<folder> looks for and installs the CLIs there instead of the
+    /// real home, to test the install flow without touching the installed tools.
+    static let toolsHome = ProcessInfo.processInfo.environment["ROUNDTABLE_TOOLS_HOME"]
+    #endif
+
     static func resolve(_ name: String) -> String? {
-        for dir in loginPATH.split(separator: ":") {
+        for dir in searchPATH.split(separator: ":") {
             let candidate = "\(dir)/\(name)"
             if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
         }
@@ -35,7 +68,7 @@ nonisolated enum Shell {
             !(key.hasPrefix("CLAUDE") || key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CODEX_")
               || key == "AI_AGENT" || key == "BAGGAGE" || key.hasPrefix("__CF"))
         }
-        env["PATH"] = loginPATH
+        env["PATH"] = searchPATH
         if !account.usesDefaultConfig {
             env[account.provider.configEnvKey] = account.configDir
         }

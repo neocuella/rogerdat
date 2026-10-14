@@ -88,6 +88,7 @@ struct MainView: View {
             store.openMainWindow = { openWindow(id: "main") }
             MainWindow.open = { openWindow(id: "main") }
             #if DEBUG
+            if ProcessInfo.processInfo.environment["ROUNDTABLE_ADD_SUBSCRIPTION"] != nil { showAddSubscription = true }
             switch ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_SECTION"] {
             case "subscriptions": selection = store.accounts.first.map { .account($0.id) }
             case "projects": selection = store.projects.first.map { .project($0.id) }
@@ -182,7 +183,7 @@ struct WelcomeView: View {
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 14) {
-                step(1, "Add a subscription", "Connect a Claude or Codex plan. Add as many as you have.",
+                step(1, "Add a subscription", "Connect a Claude or Codex plan. Add as many as you have. If the app it needs isn't on this Mac, Round Table installs it for you.",
                      done: !store.accounts.isEmpty, current: store.accounts.isEmpty,
                      action: "Add Subscription") { showAddSubscription = true }
                 step(2, "Add a project", "Pick a folder for your agents to work in.",
