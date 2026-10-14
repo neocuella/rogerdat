@@ -1,0 +1,162 @@
+import Foundation
+
+/// One usage-limit window (the 5-hour or the weekly limit) of a subscription.
+nonisolated struct UsageWindow: Codable, Hashable, Sendable {
+    var percent: Double          // 0...100
+    var resetsAt: Date?
+
+    /// A window whose reset time has passed is back to zero, even if we haven't heard since.
+    var current: Double {
+        if let resetsAt, resetsAt < .now { return 0 }
+        return percent
+    }
+}
+
+/// Last known limits of one subscription, as reported by its CLI.
+nonisolated struct AccountUsage: Codable, Hashable, Sendable {
+    var fiveHour: UsageWindow?
+    var week: UsageWindow?
+    var plan: String?
+    var updated = Date()
+}
+
+/// How full one thread's context window is.
+nonisolated struct ContextUsage: Hashable, Sendable {
+    var used: Int
+    var window: Int
+    var fraction: Double { window > 0 ? min(1, Double(used) / Double(window)) : 0 }
+
+    /// Claude's saved files don't record the window size. Past 200k tokens the thread must be on the 1M window.
+    nonisolated static func claudeWindowGuess(used: Int) -> Int { used > 200_000 ? 1_000_000 : 200_000 }
+}
+
+/// Parses the usage data both CLIs report.
+nonisolated enum UsageParser {
+    /// Claude stream-json `rate_limit_event`: rate_limit_info { unifiedWindows { five_hour, seven_day }, or
+    /// rateLimitType + utilization, resetsAt (epoch seconds) }. Utilization may be a fraction or a percent.
+    static func claude(rateLimitInfo info: [String: Any], merging old: AccountUsage?) -> AccountUsage {
+        var usage = old ?? AccountUsage()
+        func window(_ raw: [String: Any]?) -> UsageWindow? {
+            guard let raw, let value = (raw["utilization"] as? NSNumber)?.doubleValue else { return nil }
+            return UsageWindow(percent: value <= 1 ? value * 100 : value,
+                               resetsAt: (raw["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
+        }
+        if let windows = info["unifiedWindows"] as? [String: Any] {
+            if let w = window(windows["five_hour"] as? [String: Any]) { usage.fiveHour = w }
+            if let w = window(windows["seven_day"] as? [String: Any]) { usage.week = w }
+        }
+        if let w = window(info) {
+            switch info["rateLimitType"] as? String {
+            case "five_hour": usage.fiveHour = w
+            case "seven_day": usage.week = w
+            default: break
+            }
+        }
+        // "rejected" means the limit is reached even if no utilization number came with it.
+        if info["status"] as? String == "rejected" {
+            let reset = (info["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+            if info["rateLimitType"] as? String == "seven_day" { usage.week = UsageWindow(percent: 100, resetsAt: reset) }
+            else { usage.fiveHour = UsageWindow(percent: 100, resetsAt: reset) }
+        }
+        usage.updated = .now
+        return usage
+    }
+
+    /// Codex `token_count` event payload: rate_limits { primary (300 min), secondary (10080 min), plan_type }
+    /// and info { last_token_usage, model_context_window }.
+    static func codex(tokenCount payload: [String: Any]) -> (AccountUsage?, ContextUsage?) {
+        var usage: AccountUsage?
+        if let limits = payload["rate_limits"] as? [String: Any] {
+            var u = AccountUsage(plan: limits["plan_type"] as? String)
+            for key in ["primary", "secondary"] {
+                guard let w = limits[key] as? [String: Any], let pct = (w["used_percent"] as? NSNumber)?.doubleValue else { continue }
+                let window = UsageWindow(percent: pct,
+                                         resetsAt: (w["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
+                let minutes = (w["window_minutes"] as? NSNumber)?.intValue ?? (key == "primary" ? 300 : 10080)
+                if minutes <= 600 { u.fiveHour = window } else { u.week = window }
+            }
+            usage = u
+        }
+        var context: ContextUsage?
+        if let info = payload["info"] as? [String: Any],
+           let last = info["last_token_usage"] as? [String: Any],
+           let window = (info["model_context_window"] as? NSNumber)?.intValue {
+            let used = (last["total_tokens"] as? NSNumber)?.intValue ?? (last["input_tokens"] as? NSNumber)?.intValue ?? 0
+            context = ContextUsage(used: used, window: window)
+        }
+        return (usage, context)
+    }
+
+    /// The newest token_count in a Codex thread file.
+    /// The newest token_count, looking only at the end of the file (growing the window if needed).
+    static func lastCodexTokenCount(in url: URL) -> [String: Any]? {
+        for window in [512_000, 4_000_000, 16_000_000] {
+            guard let data = FileTail.data(url, maxBytes: window) else { return nil }
+            for line in data.split(separator: UInt8(ascii: "\n")).reversed() {
+                guard line.count < 200_000, line.contains(UInt8(ascii: "t")),
+                      let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                      obj["type"] as? String == "event_msg",
+                      let payload = obj["payload"] as? [String: Any],
+                      payload["type"] as? String == "token_count" else { continue }
+                return payload
+            }
+            if UInt64(window) >= FileTail.size(url) { return nil }
+        }
+        return nil
+    }
+
+    /// Where a Codex thread's file lives. Found once by walking the sessions folder (1,000+ files), then cached.
+    static func codexThreadFile(codexHome: String, sessionID: String) -> URL? {
+        let key = codexHome + "|" + sessionID
+        if let cached = ThreadFileCache.shared.get(key), FileManager.default.fileExists(atPath: cached.path) { return cached }
+        let root = URL(fileURLWithPath: codexHome).appendingPathComponent("sessions")
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return nil }
+        for case let url as URL in walker where url.pathExtension == "jsonl" && url.lastPathComponent.contains(sessionID) {
+            ThreadFileCache.shared.set(key, url)
+            return url
+        }
+        return nil
+    }
+
+    /// Last known Codex limits for an account from its most recent thread files (used at launch).
+    static func latestCodexUsage(codexHome: String) -> AccountUsage? {
+        let root = URL(fileURLWithPath: codexHome).appendingPathComponent("sessions")
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey])
+        else { return nil }
+        var files: [(URL, Date)] = []
+        for case let url as URL in walker where url.pathExtension == "jsonl" {
+            files.append((url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast))
+        }
+        for (url, date) in files.sorted(by: { $0.1 > $1.1 }).prefix(5) {
+            if let payload = lastCodexTokenCount(in: url), var usage = codex(tokenCount: payload).0 {
+                usage.updated = date
+                return usage
+            }
+        }
+        return nil
+    }
+}
+
+/// Persists last known usage per subscription in usage.json, so bars show something right after launch.
+nonisolated enum UsageStore {
+    static var url: URL { AppStore.supportDirectory.appendingPathComponent("usage.json") }
+
+    static func load() -> [UUID: AccountUsage] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([String: AccountUsage].self, from: data) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: decoded.compactMap { key, value in UUID(uuidString: key).map { ($0, value) } })
+    }
+
+    static func save(_ usage: [UUID: AccountUsage]) {
+        let encoded = Dictionary(uniqueKeysWithValues: usage.map { ($0.key.uuidString, $0.value) })
+        try? JSONEncoder().encode(encoded).write(to: url, options: .atomic)
+    }
+}
+
+nonisolated final class ThreadFileCache: @unchecked Sendable {
+    static let shared = ThreadFileCache()
+    private let lock = NSLock()
+    private var paths: [String: URL] = [:]
+    func get(_ key: String) -> URL? { lock.withLock { paths[key] } }
+    func set(_ key: String, _ url: URL) { lock.withLock { paths[key] = url } }
+}
