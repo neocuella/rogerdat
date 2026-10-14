@@ -1,6 +1,6 @@
 # Round Table
 
-Native macOS app that runs many Claude Code and Codex threads across multiple subscriptions and shows what each one is doing. See SPEC.md for the design.
+Native macOS app that runs many Claude Code and Codex agents at once, across several subscriptions, and lets you direct them by voice. See SPEC.md for the design.
 
 ## Build and run
 
@@ -20,23 +20,41 @@ open "build/Build/Products/Debug/Round Table.app"
 
 Or open `RoundTable.xcodeproj` in Xcode and press Run. `RoundTable.xcodeproj` is generated from `project.yml`; edit that, not the project.
 
+## How it's organized
+
+- **Subscription**: one of your Claude or Codex plans. Named by the email you sign in with; agents run on it and use its limits.
+- **Project**: a folder on your Mac that agents work in.
+- **Agent**: one CLI thread on one subscription, working in one project. You name agents; that name is what you say to Dispatch.
+
+The sidebar follows that order: Subscriptions, Projects (with their agents inside), then Dispatch. Board | Activity at the top of the main area switches between the live agent cards and the timeline.
+
 ## First run
 
-The welcome screen walks through three steps:
+1. Add a subscription (+ next to Subscriptions): pick Claude or Codex and sign in in the browser. If a CLI is already signed in on this Mac, the app offers to use it.
+2. Add a project folder (folder + next to Projects).
+3. Create an agent (person + on a project): name, subscription, new or existing thread, focus, permissions, model.
 
-1. Add a subscription: pick Claude or Codex, give it a name, sign in in the browser. If a CLI is already signed in on this Mac, the app offers to use it with one click.
-2. Add a project folder.
-3. Create an agent: name, subscription, project, new or existing thread, focus, permissions.
+Then message an agent from its card or conversation, type `Rick: look for X` in the bottom bar, or hold Right Option and say it to Dispatch.
 
-Then talk to agents from their detail view, or dispatch from the command bar: `Rick: look for X` or `Rick and Ana: check Y`.
+## Voice (Dispatch)
+
+- Hold **Right Option** to talk; release to send. Works in any app once Accessibility is allowed (menu bar panel → "Allow in all apps…"), otherwise while Round Table is in front.
+- Speech is transcribed on this Mac. Common commands ("Rick, run the tests", "open Ana", "what does Leo want?", "how's everyone?") are handled instantly.
+- Optional brain (sidebar → Dispatch): a subscription and a small model that handles anything else and writes spoken finish summaries. It has no file or command access.
+- Replies use a walkie-talkie voice (can be turned off). Announcement levels: everything / long runs, questions and problems / off.
 
 ## Layout
 
-- `RoundTable/Core/Models.swift` - accounts, projects, agents (persisted)
-- `RoundTable/Core/AppStore.swift` - state, persistence, account login/status, dispatch
-- `RoundTable/Core/AgentRuntime.swift` - runs the CLIs and turns their JSON events into status + transcript
-- `RoundTable/Core/SessionDiscovery.swift` - lists existing CLI threads for a project
-- `RoundTable/Core/Shell.swift` - PATH resolution, clean env, Terminal handoff
-- `RoundTable/Views/` - main window, agent detail, setup screens, menu bar
+- `RoundTable/Core/` - models and persistence (`AppStore`), CLI runtime (`AgentRuntime`), thread history and discovery, usage limits, sign-in
+- `RoundTable/Views/` - sidebar and main window, agent board and conversation, sheets, Markdown and image rendering, menu bar
+- `RoundTable/Voice/` - hotkey, speech recognition, Dispatch (command phrases, brain thread, replies), radio voice, overlay
 
-State lives in `~/Library/Application Support/RoundTable/` (state.json, accounts/).
+State lives in `~/Library/Application Support/RoundTable/`: `state.json` (subscriptions, projects, agents, Dispatch settings), `activity.jsonl`, `usage.json`, `dispatch-log.jsonl`, and `accounts/` (each added subscription's CLI login folder).
+
+## Debug options
+
+Debug builds read a few environment variables, for testing without touching real data:
+
+- `ROUNDTABLE_DATA_DIR=<folder>` - use another data folder
+- `ROUNDTABLE_DEMO=1` - fake agent statuses and sample messages
+- `ROUNDTABLE_OPEN=<agent name>` - open that agent on launch
