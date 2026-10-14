@@ -90,6 +90,7 @@ nonisolated enum UsageParser {
     /// The newest token_count in a Codex thread file.
     /// The newest token_count, looking only at the end of the file (growing the window if needed).
     static func lastCodexTokenCount(in url: URL) -> [String: Any]? {
+        guard url.pathExtension == "jsonl" else { return nil }   // compressed files can't be read from the end
         for window in [512_000, 4_000_000, 16_000_000] {
             guard let data = FileTail.data(url, maxBytes: window) else { return nil }
             for line in data.split(separator: UInt8(ascii: "\n")).reversed() {
@@ -109,9 +110,16 @@ nonisolated enum UsageParser {
     static func codexThreadFile(codexHome: String, sessionID: String) -> URL? {
         let key = codexHome + "|" + sessionID
         if let cached = ThreadFileCache.shared.get(key), FileManager.default.fileExists(atPath: cached.path) { return cached }
+        if let path = CodexDatabase.rolloutPath(codexHome: codexHome, threadID: sessionID),
+           FileManager.default.fileExists(atPath: path) {
+            let url = URL(fileURLWithPath: path)
+            ThreadFileCache.shared.set(key, url)
+            return url
+        }
         let root = URL(fileURLWithPath: codexHome).appendingPathComponent("sessions")
         guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return nil }
-        for case let url as URL in walker where url.pathExtension == "jsonl" && url.lastPathComponent.contains(sessionID) {
+        for case let url as URL in walker where url.lastPathComponent.contains(sessionID)
+            && (url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl.zst")) {
             ThreadFileCache.shared.set(key, url)
             return url
         }

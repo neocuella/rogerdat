@@ -7,8 +7,11 @@ enum SidebarItem: Hashable {
 struct MainView: View {
     @Environment(AppStore.self) private var store
     @State private var selection: SidebarItem?
+    /// Set by children (welcome steps, board) to ask for the New Agent sheet with no project chosen.
     @State private var showNewAgent = false
-    @State private var newAgentProject: UUID?
+    /// The open New Agent sheet and the project it starts on. Carried with the request so the sheet
+    /// can't be built before the project is known.
+    @State private var newAgentRequest: NewAgentRequest?
     @State private var showAddSubscription = false
     @State private var importingProject = false
     /// The workspace grid is the main view, so the sidebar starts hidden once agents exist.
@@ -35,8 +38,7 @@ struct MainView: View {
                     ForEach(store.projects) { project in
                         let agents = store.agents.filter { $0.projectID == project.id }
                         ProjectSidebarRow(project: project, canAdd: !store.accounts.isEmpty) {
-                            newAgentProject = project.id
-                            showNewAgent = true
+                            newAgentRequest = NewAgentRequest(project: project.id)
                         }
                         .tag(SidebarItem.project(project.id))
                         ForEach(agents) { agentRow($0).padding(.leading, 14) }
@@ -82,8 +84,14 @@ struct MainView: View {
                                     set: { if !$0 { store.movingAgentID = nil } })) {
             if let id = store.movingAgentID { MoveAgentSheet(agentID: id) }
         }
-        .sheet(isPresented: $showNewAgent, onDismiss: { newAgentProject = nil }) {
-            NewAgentSheet(onCreate: { _ in selection = .workspace }, preselectedProject: newAgentProject)
+        .sheet(item: $newAgentRequest) { request in
+            NewAgentSheet(onCreate: { _ in selection = .workspace }, preselectedProject: request.project)
+        }
+        .onChange(of: showNewAgent) {
+            if showNewAgent {
+                newAgentRequest = NewAgentRequest(project: nil)
+                showNewAgent = false
+            }
         }
         .sheet(isPresented: $showAddSubscription) { AddSubscriptionSheet() }
         .fileImporter(isPresented: $importingProject, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
@@ -100,6 +108,10 @@ struct MainView: View {
             }
             if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_OPEN"], let agent = store.agent(named: name) {
                 store.revealRequest = agent.id
+            }
+            if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_NEW_AGENT_IN"],
+               let project = store.projects.first(where: { $0.name == name }) {
+                newAgentRequest = NewAgentRequest(project: project.id)
             }
             #endif
             consumeRevealRequest()
@@ -317,4 +329,10 @@ private struct ProjectSidebarRow: View {
                 .help(canAdd ? "New agent in \(project.name)" : "Add a subscription first")
         }
     }
+}
+
+struct NewAgentRequest: Identifiable {
+    let id = UUID()
+    var project: UUID?
+    var account: UUID? = nil
 }

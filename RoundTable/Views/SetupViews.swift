@@ -7,7 +7,7 @@ struct AccountsView: View {
     @State private var showAdd = false
     @State private var reconnect: Account?
     @State private var pendingRemoval: Account?
-    @State private var newAgentAccount: UUID?
+    @State private var newAgentRequest: NewAgentRequest?
 
     var body: some View {
         List {
@@ -25,7 +25,7 @@ struct AccountsView: View {
                 AccountRow(account: account,
                            onSignIn: { reconnect = account },
                            onRemove: { pendingRemoval = account },
-                           onNewAgent: { newAgentAccount = account.id })
+                           onNewAgent: { newAgentRequest = NewAgentRequest(project: nil, account: account.id) })
             }
         }
         .navigationTitle(only.flatMap { store.account($0) }.map { "\($0.provider.displayName) subscription" } ?? "Subscriptions")
@@ -35,8 +35,8 @@ struct AccountsView: View {
         }
         .sheet(isPresented: $showAdd) { AddSubscriptionSheet() }
         .sheet(item: $reconnect) { AddSubscriptionSheet(reconnect: $0) }
-        .sheet(isPresented: Binding(get: { newAgentAccount != nil }, set: { if !$0 { newAgentAccount = nil } })) {
-            NewAgentSheet(onCreate: { _ in }, preselectedAccount: newAgentAccount)
+        .sheet(item: $newAgentRequest) { request in
+            NewAgentSheet(onCreate: { _ in }, preselectedAccount: request.account)
         }
         .confirmationDialog("Remove \(pendingRemoval?.label ?? "")?", isPresented: Binding(
             get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
@@ -157,7 +157,7 @@ struct ProjectsView: View {
     /// Show just this project (selected in the sidebar).
     var only: UUID? = nil
     @State private var importing = false
-    @State private var newAgentProject: UUID?
+    @State private var newAgentRequest: NewAgentRequest?
 
     var body: some View {
         List {
@@ -174,7 +174,7 @@ struct ProjectsView: View {
                         Text(project.path)
                             .font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
-                        AgentsUsing(agents: agents, empty: "No agents work here yet", prefix: "Agents here:") { newAgentProject = project.id }
+                        AgentsUsing(agents: agents, empty: "No agents work here yet", prefix: "Agents here:") { newAgentRequest = NewAgentRequest(project: project.id) }
                             .padding(.top, 2)
                     }
                     Spacer()
@@ -196,8 +196,8 @@ struct ProjectsView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { urls.forEach(store.addProject) }
         }
-        .sheet(isPresented: Binding(get: { newAgentProject != nil }, set: { if !$0 { newAgentProject = nil } })) {
-            NewAgentSheet(onCreate: { _ in }, preselectedProject: newAgentProject)
+        .sheet(item: $newAgentRequest) { request in
+            NewAgentSheet(onCreate: { _ in }, preselectedProject: request.project)
         }
     }
 }

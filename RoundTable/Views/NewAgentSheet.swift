@@ -96,6 +96,9 @@ struct NewAgentSheet: View {
         .onAppear {
             accountID = accountID ?? preselectedAccount ?? store.accounts.first?.id
             projectID = projectID ?? preselectedProject ?? store.projects.first?.id
+            #if DEBUG
+            InputDiagnostics.write("new agent sheet: project = \(projectID.flatMap { store.project($0)?.name } ?? "none")")
+            #endif
         }
         .task(id: "\(accountID?.uuidString ?? "")|\(projectID?.uuidString ?? "")") { await loadThreads() }
     }

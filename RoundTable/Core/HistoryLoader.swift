@@ -85,7 +85,10 @@ nonisolated enum HistoryLoader {
     // MARK: Codex: <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-…-<session>.jsonl
 
     static func codex(codexHome: String, sessionID: String) -> History {
-        guard let file = UsageParser.codexThreadFile(codexHome: codexHome, sessionID: sessionID) else { return History() }
+        guard let file = UsageParser.codexThreadFile(codexHome: codexHome, sessionID: sessionID),
+              file.pathExtension == "jsonl" else {
+            return codexFromDatabase(codexHome: codexHome, sessionID: sessionID)
+        }
 
         var history = History()
         for obj in lines(file) where obj["type"] as? String == "event_msg" {
@@ -101,6 +104,38 @@ nonisolated enum HistoryLoader {
             case "agent_message":
                 if let text = payload["message"] as? String { appendAssistant(text, to: &history) }
             default: break
+            }
+        }
+        return trimmed(history)
+    }
+
+    /// History from Codex's database (threads whose files are compressed or gone). Items use the
+    /// app-server shapes: userMessage, agentMessage, imageGeneration, commandExecution, fileChange…
+    private static func codexFromDatabase(codexHome: String, sessionID: String) -> History {
+        guard let items = CodexDatabase.items(codexHome: codexHome, threadID: sessionID) else { return History() }
+        var history = History()
+        for item in items {
+            switch item["type"] as? String {
+            case "userMessage":
+                let text = (item["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { history.items.append(TranscriptItem(kind: .user, text: text)) }
+            case "agentMessage":
+                appendAssistant(item["text"] as? String ?? "", to: &history)
+            case "imageGeneration":
+                if let path = item["savedPath"] as? String, FileManager.default.fileExists(atPath: path) {
+                    history.items.append(TranscriptItem(kind: .image, text: path, detail: item["revisedPrompt"] as? String ?? ""))
+                }
+            case "fileChange":
+                for change in item["changes"] as? [[String: Any]] ?? [] {
+                    if let path = change["path"] as? String, !history.changedFiles.contains(path) { history.changedFiles.append(path) }
+                }
+            case "commandExecution":
+                let command = item["command"] as? String ?? ""
+                history.items.append(TranscriptItem(kind: .tool, text: "Running: \(command)", detail: command,
+                                                    failed: (item["exitCode"] as? Int ?? 0) != 0))
+            default:
+                break
             }
         }
         return trimmed(history)

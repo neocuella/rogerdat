@@ -38,6 +38,14 @@ nonisolated enum SessionDiscovery {
 
     /// Codex stores sessions at <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl; first line is session_meta with cwd.
     static func codexThreads(codexHome: String, projectPath: String) -> [ThreadInfo] {
+        // Current Codex: the thread list lives in its database (old thread files are compressed).
+        if let threads = CodexDatabase.threads(codexHome: codexHome, cwd: projectPath) {
+            return threads.map { ThreadInfo(id: $0.id, title: $0.title.isEmpty ? "Untitled thread" : clip($0.title), date: $0.updated) }
+        }
+        return codexThreadsFromFiles(codexHome: codexHome, projectPath: projectPath)
+    }
+
+    private static func codexThreadsFromFiles(codexHome: String, projectPath: String) -> [ThreadInfo] {
         let root = URL(fileURLWithPath: codexHome).appendingPathComponent("sessions")
         guard let walker = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }

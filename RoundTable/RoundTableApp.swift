@@ -20,6 +20,10 @@ struct RoundTableApp: App {
                 .frame(minWidth: 820, minHeight: 520)
         }
         .defaultSize(width: 1320, height: 860)
+        // Always open the main window at launch, even if it was closed when the app last quit;
+        // otherwise there's no window and nothing to reopen it from.
+        .defaultLaunchBehavior(.presented)
+        .restorationBehavior(.disabled)
 
         MenuBarExtra {
             MenuBarView()
