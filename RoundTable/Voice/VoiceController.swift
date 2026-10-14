@@ -1,8 +1,9 @@
 import AppKit
 import Observation
 
-/// Push-to-talk flow: hold Right Option → listen (overlay shows what's heard and who's named) →
-/// release → Dispatch acts → spoken reply → overlay fades.
+/// Push-to-talk flow: hold Right Option → listen (what's heard shows live, named agents light up) →
+/// release → Dispatch acts → spoken reply → back to normal. With Round Table in front, the app's
+/// bottom bar shows it; otherwise a small pill drops from the menu bar icon.
 @Observable
 final class VoiceController {
     enum Phase: Equatable { case idle, preparing(String), listening, thinking, replying, error(String) }
@@ -13,7 +14,12 @@ final class VoiceController {
     var action = ""
     /// Agents named so far (live while listening, then the ones Dispatch acted on).
     var highlighted: Set<UUID> = []
+    /// Dispatch is showing something (listening, thinking or a reply).
     var overlayVisible = false
+    /// Shown in the app's bottom bar rather than the menu bar pill; decided when it starts.
+    var inApp = false
+    /// Bottom bars currently on screen in the main window (they report in and out).
+    var barsOnScreen = 0
     var hasAccessibility = HotkeyMonitor.hasAccessibility
     var brainState: BrainProcess.State = .idle
 
@@ -24,7 +30,7 @@ final class VoiceController {
     /// Debug switches to isolate startup components (ROUNDTABLE_OFF=hotkey,audio,model).
     static let off = Set((ProcessInfo.processInfo.environment["ROUNDTABLE_OFF"] ?? "").split(separator: ",").map(String.init))
     @ObservationIgnored private lazy var dispatcher = Dispatcher(store: store)
-    @ObservationIgnored private lazy var overlay = VoiceOverlayPanel(controller: self, store: store)
+    @ObservationIgnored private lazy var pill = VoicePillPanel(controller: self)
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     /// Agents whose finished turn Dispatch still has to announce (spoken one at a time, never over the Chief).
     @ObservationIgnored private var announceQueue: [UUID] = []
@@ -72,7 +78,20 @@ final class VoiceController {
                 fflush(stdout)
             }
         }
-        if ProcessInfo.processInfo.environment["ROUNDTABLE_VOICE_DEMO"] != nil {
+        if let mode = ProcessInfo.processInfo.environment["ROUNDTABLE_VOICE_DEMO"], mode == "listening" || mode == "thinking" {
+            // Debug: hold the overlay in one phase, with a fake voice level while "listening".
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                heard = "Rick, check the rate limiter on the public routes"
+                highlightNamed(in: heard)
+                phase = mode == "listening" ? .listening : .thinking
+                show()
+                while mode == "listening" {
+                    SpeechListener.level.set(Double.random(in: 0.04...0.2))
+                    try? await Task.sleep(for: .milliseconds(90))
+                }
+            }
+        } else if ProcessInfo.processInfo.environment["ROUNDTABLE_VOICE_DEMO"] != nil {
             Task {
                 try? await Task.sleep(for: .seconds(1))
                 heard = "Close Roberto and open Sofia"
@@ -230,18 +249,32 @@ final class VoiceController {
         }.map(\.id))
     }
 
-    // MARK: Overlay
+    // MARK: Showing
+
+    /// The Chief is talking about this agent, in the app.
+    func names(_ id: UUID) -> Bool { overlayVisible && inApp && highlighted.contains(id) }
 
     private func show() {
-        overlay.present()
+        if !overlayVisible { inApp = Self.appInFront && barsOnScreen > 0 }
+        #if DEBUG
+        if let surface = ProcessInfo.processInfo.environment["ROUNDTABLE_VOICE_SURFACE"] { inApp = surface == "app" }
+        #endif
+        if !inApp { pill.present() }
         overlayVisible = true
     }
 
     private func hide() {
         overlayVisible = false
         Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            if !self.overlayVisible { self.overlay.dismiss() }
+            try? await Task.sleep(for: .milliseconds(500))
+            if !self.overlayVisible { self.pill.dismiss() }
+        }
+    }
+
+    /// Round Table is the active app and its main window is up, so its bottom bar can be seen.
+    private static var appInFront: Bool {
+        NSApp.isActive && NSApp.windows.contains {
+            ($0.identifier?.rawValue ?? "").hasPrefix("main") && $0.isVisible && !$0.isMiniaturized
         }
     }
 

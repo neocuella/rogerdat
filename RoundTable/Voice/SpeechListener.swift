@@ -101,6 +101,7 @@ final class SpeechListener {
         #if DEBUG
         InputDiagnostics.write("mic stop: \(Self.bufferCount.value) buffers fed, text so far: '\(finalized + volatile)'")
         #endif
+        Self.level.set(0)
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -114,6 +115,7 @@ final class SpeechListener {
     }
 
     func cancel() async {
+        Self.level.set(0)
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -130,6 +132,7 @@ final class SpeechListener {
                                             builder: AsyncStream<AnalyzerInput>.Continuation) -> AVAudioNodeTapBlock {
         return { buffer, _ in
             nonisolated(unsafe) let input = buffer
+            level.set(rms(buffer))
             let ratio = format.sampleRate / buffer.format.sampleRate
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
             guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
@@ -188,6 +191,26 @@ extension SpeechListener {
     }
 }
 #endif
+
+/// The microphone's loudness (RMS, 0-1), written by the audio tap and read every frame by the overlay's glow.
+nonisolated final class AudioLevel: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = 0.0
+    var value: Double { lock.withLock { current } }
+    func set(_ value: Double) { lock.withLock { current = value } }
+}
+
+extension SpeechListener {
+    nonisolated static let level = AudioLevel()
+
+    nonisolated static func rms(_ buffer: AVAudioPCMBuffer) -> Double {
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+        let samples = data[0]
+        var sum: Float = 0
+        for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
+        return Double((sum / Float(buffer.frameLength)).squareRoot())
+    }
+}
 
 #if DEBUG
 nonisolated final class DebugCounter: @unchecked Sendable {

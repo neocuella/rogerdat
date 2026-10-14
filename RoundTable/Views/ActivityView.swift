@@ -93,9 +93,11 @@ private struct AttentionCard: View {
         let rt = store.runtime(for: agent.id)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                AgentAvatar(agent: agent, status: rt.status, size: 30, showsRing: false)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(agent.name).font(.headline).fontDesign(.rounded)
+                    HStack(spacing: 6) {
+                        Text(agent.name).font(.headline).fontDesign(.rounded)
+                        AccountPill(accountID: agent.accountID)
+                    }
                     Text(headline(rt)).font(.caption).foregroundStyle(rt.status.color)
                 }
                 Spacer()

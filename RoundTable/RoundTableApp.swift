@@ -30,7 +30,9 @@ struct RoundTableApp: App {
                 .environment(store)
                 .environment(voice)
         } label: {
-            Image(systemName: store.attentionCount > 0 ? "circle.hexagongrid.fill" : "circle.hexagongrid")
+            // While the Chief talks or Dispatch answers, the icon becomes a waveform.
+            Image(systemName: voice.overlayVisible ? "waveform"
+                              : (store.attentionCount > 0 ? "circle.hexagongrid.fill" : "circle.hexagongrid"))
         }
         .menuBarExtraStyle(.window)
     }

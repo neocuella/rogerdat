@@ -24,7 +24,6 @@ struct EditAgentSheet: View {
                 Form {
                     Section {
                         HStack(spacing: 12) {
-                            AgentAvatar(agent: preview(agent), status: .idle, size: 44, showsRing: false)
                             TextField("Name", text: $name, prompt: Text("Name"))
                                 .labelsHidden()
                                 .textFieldStyle(.plain)
@@ -128,13 +127,6 @@ struct EditAgentSheet: View {
     private var nameTaken: Bool {
         guard let other = store.agent(named: trimmedName) else { return false }
         return other.id != agentID
-    }
-
-    private func preview(_ agent: AgentConfig) -> AgentConfig {
-        var copy = agent
-        copy.name = trimmedName.nonEmpty ?? agent.name
-        copy.colorIndex = colorIndex
-        return copy
     }
 
     private func threadLabel(_ agent: AgentConfig) -> String {

@@ -128,12 +128,6 @@ struct AgentsUsing: View {
             }
         } else {
             HStack(spacing: 6) {
-                HStack(spacing: -4) {
-                    ForEach(agents.prefix(6)) { agent in
-                        AgentAvatar(agent: agent, status: store.runtime(for: agent.id).status, size: 20,
-                                    showsRing: false, showsProvider: false)
-                    }
-                }
                 Text("\(prefix) \(Radio.join(agents.map(\.name)))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }

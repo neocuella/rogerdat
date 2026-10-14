@@ -51,7 +51,10 @@ struct MainView: View {
                                   help: "Add a project folder") { importingProject = true }
                 }
 
+                // Places to go, under the structure: the live board, the timeline, and the coordinator.
                 Section {
+                    Label("Agent Board", systemImage: "rectangle.grid.2x2").tag(SidebarItem.workspace)
+                    Label("Activity", systemImage: "waveform.path.ecg").tag(SidebarItem.activity)
                     Label("Dispatch", systemImage: "antenna.radiowaves.left.and.right").tag(SidebarItem.dispatch)
                 }
             }
@@ -59,22 +62,6 @@ struct MainView: View {
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .toolbar {
-                    // Board and Activity are two ways of looking at the agents, not building blocks.
-                    if !store.agents.isEmpty {
-                        ToolbarItem(placement: .navigation) {
-                            Picker("View", selection: Binding(
-                                get: { selection == .activity ? 1 : (isAgentView ? 0 : -1) },
-                                set: { selection = $0 == 1 ? .activity : .workspace })
-                            ) {
-                                Text("Board").tag(0)
-                                Text("Activity").tag(1)
-                            }
-                            .pickerStyle(.segmented)
-                            .fixedSize()
-                        }
-                    }
-                }
         }
         .sheet(isPresented: Binding(get: { store.editingAgentID != nil },
                                     set: { if !$0 { store.editingAgentID = nil } })) {
@@ -122,8 +109,6 @@ struct MainView: View {
             else { store.visibleAgentID = selection == .workspace || selection == nil ? store.expandedAgentID : nil }
         }
     }
-
-    private var isAgentView: Bool { selection == nil || selection == .workspace }
 
     private func emptyRow(_ text: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Label(text, systemImage: "plus.circle") }

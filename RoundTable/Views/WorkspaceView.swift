@@ -7,7 +7,6 @@ struct WorkspaceView: View {
     @Environment(AppStore.self) private var store
     @Binding var showNewAgent: Bool
     @State private var page = 0
-    @State private var projectFilter: UUID?
 
     private static let maxPerPage = 9
     private static let minCardSize = CGSize(width: 320, height: 190)
@@ -28,11 +27,11 @@ struct WorkspaceView: View {
     }
 
     private var openAgents: [AgentConfig] {
-        store.agents.filter { $0.isOnWorkspace && (projectFilter == nil || $0.projectID == projectFilter) }
+        store.agents.filter(\.isOnWorkspace)
     }
 
     private var closedAgents: [AgentConfig] {
-        store.agents.filter { !$0.isOnWorkspace && (projectFilter == nil || $0.projectID == projectFilter) }
+        store.agents.filter { !$0.isOnWorkspace }
     }
 
     // MARK: Grid
@@ -75,18 +74,18 @@ struct WorkspaceView: View {
             .toolbar { toolbar(pages: pages, current: current) }
             .onChange(of: pages) { if page >= pages { page = pages - 1 } }
         }
-        .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 0) {
-                if !closedAgents.isEmpty {
+        // Agents not on the board: pills in the top bar, so the cards get the full height.
+        .toolbar {
+            if !closedAgents.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
                     Bench(agents: closedAgents)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                FloatingBar(agentID: nil)
+                .sharedBackgroundVisibility(.hidden)
             }
-            .animation(.smooth(duration: 0.3), value: closedAgents.map(\.id))
         }
-        .navigationTitle("Agent Board")
-        .navigationSubtitle(subtitle)
+        .safeAreaBar(edge: .bottom) { FloatingBar(agentID: nil) }
+        // No title or filter: the board is the whole view, and opening/closing agents decides what's on it.
+        .navigationTitle("")
     }
 
     /// Columns for n cards: 1, 2, 3, 2x2, 3x2, 3x3.
@@ -100,28 +99,9 @@ struct WorkspaceView: View {
         }
     }
 
-    private var subtitle: String {
-        let statuses = openAgents.map { store.runtime(for: $0.id).status }
-        let working = statuses.filter { $0 == .working }.count
-        let waiting = statuses.filter(\.needsAttention).count
-        var parts = ["\(openAgents.count) open"]
-        if working > 0 { parts.append("\(working) working") }
-        if waiting > 0 { parts.append("\(waiting) need\(waiting == 1 ? "s" : "") you") }
-        return parts.joined(separator: " · ")
-    }
-
     @ToolbarContentBuilder
     private func toolbar(pages: Int, current: Int) -> some ToolbarContent {
-        ToolbarItem {
-            Picker("Project", selection: $projectFilter) {
-                Text("All Projects").tag(UUID?.none)
-                ForEach(store.projects) { Text($0.name).tag(Optional($0.id)) }
-            }
-            .pickerStyle(.menu)
-            .onChange(of: projectFilter) { page = 0 }
-        }
         if pages > 1 {
-            ToolbarSpacer(.fixed)
             ToolbarItem {
                 HStack(spacing: 4) {
                     Button { page = max(0, current - 1) } label: { Image(systemName: "chevron.left") }
@@ -139,7 +119,7 @@ struct WorkspaceView: View {
             Label("No cards open", systemImage: "rectangle.grid.2x2")
         } description: {
             Text(closedAgents.isEmpty ? "Create an agent to see it work here."
-                                      : "Pick an agent below, or give one a task:  Rick: check the API tests")
+                                      : "Pick an agent from the top, or give one a task in the bar below, like \"Rick: check the API tests\".")
         } actions: {
             if closedAgents.isEmpty { Button("New Agent") { showNewAgent = true } }
         }
@@ -153,6 +133,7 @@ struct WorkspaceView: View {
 /// and a one-line input. Solid (not glass): it is content.
 struct AgentCard: View {
     @Environment(AppStore.self) private var store
+    @Environment(VoiceController.self) private var voice
     var agent: AgentConfig
     @State private var draft = ""
     @State private var hovering = false
@@ -174,6 +155,15 @@ struct AgentCard: View {
         .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: .rect(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14)
             .strokeBorder(hovering ? agent.color.opacity(0.5) : Color.secondary.opacity(0.18)))
+        // Color rises from the bottom edge while the agent works.
+        .overlay { CardGlow(active: rt.status == .working, cornerRadius: 14) }
+        // Named to Dispatch: a ring in the agent's color.
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(agent.color, lineWidth: 2)
+                .opacity(voice.names(agent.id) ? 1 : 0)
+                .animation(.smooth(duration: 0.25), value: voice.names(agent.id))
+        }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .onAppear { rt.loadHistoryIfNeeded() }
@@ -184,14 +174,12 @@ struct AgentCard: View {
 
     private func header(_ rt: AgentRuntime) -> some View {
         HStack(spacing: 8) {
-            AgentAvatar(agent: agent, status: rt.status, size: 24)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(agent.name).font(.headline).fontDesign(.rounded)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(store.account(agent.accountID).map { "\($0.provider.displayName) · \($0.label)" } ?? "")
-                        .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                    UsageMeter(accountID: agent.accountID)
+                    Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1)
+                    AccountPill(accountID: agent.accountID)
                 }
+                UsageMeter(accountID: agent.accountID)
             }
             Spacer(minLength: 6)
             Text(statusText(rt))
@@ -370,33 +358,26 @@ private struct TailLine: View {
 /// Click a pill to open that agent's card. Rings still show live status.
 private struct Bench: View {
     @Environment(AppStore.self) private var store
+    @Environment(VoiceController.self) private var voice
     var agents: [AgentConfig]
 
     var body: some View {
-        ScrollView(.horizontal) {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal) {
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
                     ForEach(agents) { agent in
                         let rt = store.runtime(for: agent.id)
                         Button { store.setOnWorkspace(agent.id, true) } label: {
                             HStack(spacing: 6) {
-                                AgentAvatar(agent: agent, status: rt.status, size: 18, showsProvider: false)
+                                StatusDot(status: rt.status, tint: agent.color, size: 6)
                                 Text(agent.name).font(.callout.weight(.medium)).fontDesign(.rounded)
-                                if let provider = store.account(agent.accountID)?.provider {
-                                    Image(systemName: provider.symbol)
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                if rt.status.needsAttention || rt.status == .working {
-                                    Circle()
-                                        .fill(rt.status == .working ? agent.color : rt.status.color)
-                                        .frame(width: 5, height: 5)
-                                }
                             }
-                            .padding(.leading, 4)
-                            .padding(.trailing, 10)
+                            .padding(.leading, 9)
+                            .padding(.trailing, 11)
                             .padding(.vertical, 4)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .glassEffect(.regular.tint(voice.names(agent.id) ? agent.color.opacity(0.35) : .clear).interactive(),
+                                         in: .capsule)
                         }
                         .buttonStyle(.plain)
                         .help(help(agent, rt))
@@ -405,11 +386,10 @@ private struct Bench: View {
                 .padding(.horizontal, 2)
                 .padding(.vertical, 2)
             }
+            }
+            .scrollIndicators(.never)
         }
-        .scrollIndicators(.never)
-        .frame(maxWidth: 680)
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
+        .frame(maxWidth: 760, alignment: .trailing)
     }
 
     private func help(_ agent: AgentConfig, _ rt: AgentRuntime) -> String {
@@ -417,7 +397,7 @@ private struct Bench: View {
         if !agent.role.isEmpty { parts.append(agent.role) }
         if let account = store.account(agent.accountID) { parts.append("\(account.provider.displayName) · \(account.label)") }
         if rt.status != .idle { parts.append(rt.statusNote.nonEmpty ?? rt.status.label) }
-        parts.append("Click to open")
+        parts.append("Click to put on the board")
         return parts.joined(separator: "\n")
     }
 }

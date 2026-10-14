@@ -2,9 +2,11 @@ import SwiftUI
 
 /// The one input in the app: a floating glass capsule. With an agent it messages that agent;
 /// without one it dispatches by name ("Rick: …"). Questions and permission requests rise out of it
-/// as a tinted glass card. Phase 2 voice will morph this same capsule into the listening HUD.
+/// as a tinted glass card. While the Chief talks to Dispatch, the same capsule shows the words and
+/// a glow that follows the voice.
 struct FloatingBar: View {
     @Environment(AppStore.self) private var store
+    @Environment(VoiceController.self) private var voice
     var agentID: UUID?
 
     @State private var text = ""
@@ -46,18 +48,54 @@ struct FloatingBar: View {
         .animation(.smooth(duration: 0.35), value: rt?.status)
         .animation(.smooth(duration: 0.35), value: rt?.pendingDenials.count)
         .animation(.smooth(duration: 0.35), value: feedback)
-        .onAppear { if rt?.status == .needsYou { focused = true } }
+        .onAppear {
+            voice.barsOnScreen += 1
+            if rt?.status == .needsYou { focused = true }
+        }
+        .onDisappear { voice.barsOnScreen -= 1 }
         .onChange(of: rt?.status) { if rt?.status == .needsYou { focused = true } }
     }
 
     // MARK: Capsule
 
+    /// Dispatch is using this bar right now.
+    private var voiceMode: Bool { voice.overlayVisible && voice.inApp }
+
     private func capsule(_ agent: AgentConfig?, _ rt: AgentRuntime?) -> some View {
         let waiting = rt?.status == .needsYou
-        return HStack(alignment: .bottom, spacing: 10) {
+        return Group {
+            if voiceMode {
+                VoiceLine()
+                    .font(.body)
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 6)
+                    .padding(.vertical, 6)
+                    .transition(.opacity)
+            } else {
+                inputRow(agent, rt, waiting: waiting)
+                    .transition(.opacity)
+            }
+        }
+        .glassEffect(.regular.tint(waiting && !voiceMode ? Color.orange.opacity(0.15) : .clear).interactive(),
+                     in: .rect(cornerRadius: 22))
+        // On top of the glass, which would otherwise mute it.
+        .overlay {
+            CardGlow(active: voiceMode && (voice.phase == .listening || voice.phase == .thinking), cornerRadius: 22,
+                     reach: 40, followsVoice: voice.phase == .listening)
+        }
+        .animation(.smooth(duration: 0.25), value: voiceMode)
+    }
+
+    private func inputRow(_ agent: AgentConfig?, _ rt: AgentRuntime?, waiting: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: 10) {
             Group {
-                if let agent {
-                    AgentAvatar(agent: agent, status: rt?.status ?? .idle, size: 26)
+                if let agent, let provider = store.account(agent.accountID)?.provider {
+                    Image(systemName: provider.symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(agent.color)
+                        .frame(width: 26, height: 26)
                 } else {
                     Image(systemName: "circle.hexagongrid")
                         .font(.system(size: 17, weight: .medium))
@@ -89,8 +127,6 @@ struct FloatingBar: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .glassEffect(.regular.tint(waiting ? Color.orange.opacity(0.15) : .clear).interactive(),
-                     in: .rect(cornerRadius: 22))
     }
 
     private func placeholder(_ agent: AgentConfig?, waiting: Bool) -> String {

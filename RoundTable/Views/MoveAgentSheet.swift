@@ -20,7 +20,6 @@ struct MoveAgentSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
-                        AgentAvatar(agent: agent, status: rt.status, size: 36, showsRing: false)
                         Text("Continue \(agent.name) on another subscription")
                             .font(.title3.weight(.semibold)).fontDesign(.rounded)
                     }

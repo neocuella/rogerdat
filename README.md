@@ -26,7 +26,7 @@ Or open `RoundTable.xcodeproj` in Xcode and press Run. `RoundTable.xcodeproj` is
 - **Project**: a folder on your Mac that agents work in.
 - **Agent**: one CLI thread on one subscription, working in one project. You name agents; that name is what you say to Dispatch.
 
-The sidebar follows that order: Subscriptions, Projects (with their agents inside), then Dispatch. Board | Activity at the top of the main area switches between the live agent cards and the timeline.
+The sidebar follows that order: Subscriptions, Projects (with their agents inside), then Agent Board, Activity and Dispatch. A card's border carries a moving beam while its agent works.
 
 ## First run
 
@@ -39,6 +39,7 @@ Then message an agent from its card or conversation, type `Rick: look for X` in 
 ## Voice (Dispatch)
 
 - Hold **Right Option** to talk; release to send. Works in any app once Accessibility is allowed (menu bar panel → "Allow in all apps…"), otherwise while Round Table is in front.
+- With Round Table in front, your words show in the bottom bar as you speak and the agents you name light up; from any other app, a small pill drops from the menu bar icon instead.
 - Speech is transcribed on this Mac. Common commands ("Rick, run the tests", "open Ana", "what does Leo want?", "how's everyone?") are handled instantly.
 - Optional brain (sidebar → Dispatch): a subscription and a small model that handles anything else and writes spoken finish summaries. It has no file or command access.
 - Replies use a walkie-talkie voice (can be turned off). Announcement levels: everything / long runs, questions and problems / off.
@@ -47,7 +48,7 @@ Then message an agent from its card or conversation, type `Rick: look for X` in 
 
 - `RoundTable/Core/` - models and persistence (`AppStore`), CLI runtime (`AgentRuntime`), thread history and discovery, usage limits, sign-in
 - `RoundTable/Views/` - sidebar and main window, agent board and conversation, sheets, Markdown and image rendering, menu bar
-- `RoundTable/Voice/` - hotkey, speech recognition, Dispatch (command phrases, brain thread, replies), radio voice, overlay
+- `RoundTable/Voice/` - hotkey, speech recognition, Dispatch (command phrases, brain thread, replies), radio voice, menu bar pill
 
 State lives in `~/Library/Application Support/RoundTable/`: `state.json` (subscriptions, projects, agents, Dispatch settings), `activity.jsonl`, `usage.json`, `dispatch-log.jsonl`, and `accounts/` (each added subscription's CLI login folder).
 

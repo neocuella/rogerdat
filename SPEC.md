@@ -61,7 +61,7 @@ Advanced: per-agent extra allow/deny rules (Claude settings file per agent).
 - Claude permission denials show Allow Once / Always Allow. Rules go to `--allowedTools` (always-rules persist per agent); the process restarts on the same thread and is told to continue.
 
 ## Voice: Dispatch (built)
-- Push-to-talk: hold Right Option (global with Accessibility permission). Overlay floats over the desktop: agents as circles around the Dispatch hub; named agents light up.
+- Push-to-talk: hold Right Option (global with Accessibility permission). With the app in front, the bottom bar shows the words live with a voice-following glow and named agents get a ring on their card; otherwise a slim pill drops from the menu bar icon.
 - Hearing: SpeechAnalyzer/SpeechTranscriber on device, agent names passed as contextual strings; names matched by sound (Sophia = Sofia).
 - Understanding, in order: (1) fixed command phrases (DispatchParser), instant; (2) the Dispatch brain thread, if set; (3) Apple's on-device model, single intent only. The Chief's words reach agents unchanged unless the brain clarifies them.
 - Dispatch brain: one long-running thread on a chosen subscription with a small model (Claude haiku / Codex gpt-6-luna), private empty folder, no tools; Round Table sends the board each request and a run digest for finish summaries; JSON replies validated against real agents; rotates thread past ~120k tokens; steps aside when signed out or near the limit.

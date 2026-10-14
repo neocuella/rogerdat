@@ -98,8 +98,8 @@ struct AgentDetailView: View {
 
     private func emptyState(_ agent: AgentConfig, _ status: AgentStatus) -> some View {
         VStack(spacing: 12) {
-            AgentAvatar(agent: agent, status: status, size: 72)
             Text(agent.name).font(.title.weight(.semibold)).fontDesign(.rounded)
+            AccountPill(accountID: agent.accountID)
             if !agent.role.isEmpty {
                 Text(agent.role).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
