@@ -30,16 +30,15 @@ struct AgentDetailView: View {
                     // Laid out like a card's header: name and plan, then where it works and its limits.
                     ToolbarItem(placement: .navigation) {
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1).fixedSize()
                                 AccountPill(accountID: agent.accountID, maxEmailWidth: 120)
+                                AgentGauges(accountID: agent.accountID, context: rt.context,
+                                            since: rt.turnStartedAt, working: rt.status == .working)
                             }
-                            HStack(spacing: 8) {
-                                if let project = store.project(agent.projectID) {
-                                    Label(project.name, systemImage: "folder").labelStyle(.titleAndIcon)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                LCDUsage(accountID: agent.accountID)
+                            if let project = store.project(agent.projectID) {
+                                Label(project.name, systemImage: "folder").labelStyle(.titleAndIcon)
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.leading, 6)
@@ -50,15 +49,12 @@ struct AgentDetailView: View {
                     // Status the way the card shows it: words only when there's something to read, then timer and LED.
                     ToolbarItem(placement: .primaryAction) {
                         HStack(spacing: 8) {
-                            let hasWords = rt.status != .working && rt.status != .idle
-                            if hasWords {
+                            if rt.status != .working && rt.status != .idle {
                                 Text(rt.statusNote.nonEmpty ?? rt.status.label)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(rt.status.color)
                                     .lineLimit(1)
                             }
-                            AgentReadout(context: rt.context, since: rt.turnStartedAt, working: rt.status == .working,
-                                         showsTimer: !hasWords)
                             StatusLED(status: rt.status)
                         }
                         .padding(.horizontal, 4)

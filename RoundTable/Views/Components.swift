@@ -55,6 +55,8 @@ struct StatusDot: View {
 /// Which subscription an agent runs on: "Codex rick@garageexit.com" in a small capsule.
 /// The email fades out at the pill's edge: the start is enough to tell accounts apart.
 struct AccountPill: View {
+    /// Shared with the gauges beside it, so the header's capsules line up.
+    static let height: CGFloat = 18
     @Environment(AppStore.self) private var store
     var accountID: UUID
     var maxEmailWidth: CGFloat = 78
@@ -70,7 +72,7 @@ struct AccountPill: View {
             .font(.system(size: 10.5, design: .rounded))
             .lineLimit(1)
             .padding(.horizontal, 7)
-            .padding(.vertical, 2)
+            .frame(height: Self.height)
             .background(Color.secondary.opacity(0.12), in: .capsule)
             .fixedSize()
             .help("\(account.provider.displayName) · \(account.label)")

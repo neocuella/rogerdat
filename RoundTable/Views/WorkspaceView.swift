@@ -172,26 +172,23 @@ struct AgentCard: View {
 
     private func header(_ rt: AgentRuntime) -> some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1)
-                        .fixedSize()
-                    AccountPill(accountID: agent.accountID)
-                }
-                LCDUsage(accountID: agent.accountID)
+            // One row: who, on which plan, and how much room it has left. Narrow cards drop the plan pill first.
+            let gauges = AgentGauges(accountID: agent.accountID, context: rt.context,
+                                     since: rt.turnStartedAt, working: rt.status == .working)
+            let name = Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1).fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { name; AccountPill(accountID: agent.accountID); gauges }
+                HStack(spacing: 8) { name; gauges }
+                name
             }
             Spacer(minLength: 6)
-            // Words only when the Chief has something to read; the LED and timer say the rest.
-            let hasWords = rt.status != .working && rt.status != .idle
-            if hasWords {
+            // Words only when the Chief has something to read; the LED says the rest.
+            if rt.status != .working && rt.status != .idle {
                 Text(statusText(rt))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(rt.status.color)
                     .lineLimit(1)
             }
-            // Context left and the turn's time, on one small LCD.
-            AgentReadout(context: rt.context, since: rt.turnStartedAt, working: rt.status == .working,
-                         showsTimer: !hasWords)
             StatusLED(status: rt.status)
             Menu { menuItems(rt) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton)

@@ -532,66 +532,44 @@ struct LCDCells: View {
     }
 }
 
-/// Context left in the thread, as a battery.
-struct LCDBattery: View {
-    var context: ContextUsage?
-    var lit: Bool
-
-    var body: some View {
-        LCDCells(remaining: context.map { 1 - $0.fraction }, lit: lit)
-            .help(context.map { ContextBar.describe($0) + "\n\(Int(((1 - $0.fraction) * 100).rounded()))% left" }
-                  ?? "Context left appears after the first reply")
-    }
-}
-
-/// A subscription's 5-hour and weekly limits as two small batteries on an LCD: what's left of each.
-struct LCDUsage: View {
+/// One small LCD for an agent: what's left of its subscription's 5-hour and weekly limits and of its
+/// thread's context, as batteries, plus the turn's time while it works. Lit while working.
+struct AgentGauges: View {
     @Environment(AppStore.self) private var store
     var accountID: UUID
-
-    var body: some View {
-        if let usage = store.usage[accountID], usage.fiveHour != nil || usage.week != nil {
-            LCDChip(on: false) {
-                HStack(spacing: 6) {
-                    if let five = usage.fiveHour { gauge("5H", five) }
-                    if let week = usage.week { gauge("7D", week) }
-                }
-            }
-            .font(.lcd(9))
-            .fixedSize()
-            .help(UsageMeter.describe(usage))
-        }
-    }
-
-    private func gauge(_ label: String, _ window: UsageWindow) -> some View {
-        HStack(spacing: 4) {
-            Text(label).font(.lcd(9))
-            LCDCells(remaining: 1 - window.current / 100, lit: false, cellWidth: 2, cellHeight: 6)
-        }
-    }
-}
-
-/// A card's LCD readout: context battery, then the turn timer (left out when the card has words to show).
-struct AgentReadout: View {
     var context: ContextUsage?
     var since: Date?
     var working: Bool
-    var showsTimer = true
 
     var body: some View {
-        LCDChip(on: working) {
-            HStack(spacing: 7) {
-                LCDBattery(context: context, lit: working)
-                if showsTimer {
-                    if let since, working {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(LCDTimer.format(context.date.timeIntervalSince(since)))
-                        }
-                    } else {
-                        Text("--:--")
+        let usage = store.usage[accountID]
+        // The same capsule as the plan pill beside it: height, shape and gray; a faint green while working.
+        HStack(spacing: 7) {
+                if let five = usage?.fiveHour { gauge("5H", remaining: 1 - five.current / 100) }
+                if let week = usage?.week { gauge("7D", remaining: 1 - week.current / 100) }
+                gauge("CTX", remaining: context.map { 1 - $0.fraction })
+                    .help(context.map { ContextBar.describe($0) + "\n\(Int(((1 - $0.fraction) * 100).rounded()))% left" }
+                          ?? "Context left appears after the first reply")
+                if working, let since {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(LCDTimer.format(context.date.timeIntervalSince(since))).font(.lcd(10))
                     }
                 }
-            }
+        }
+        .foregroundStyle(working ? Phosphor.lit : Color.secondary)
+        .shadow(color: working ? Phosphor.lit.opacity(0.45) : .clear, radius: 2)
+        .padding(.horizontal, 8)
+        .frame(height: AccountPill.height)
+        .background(Color.secondary.opacity(0.12), in: .capsule)
+        .background(working ? Phosphor.lit.opacity(0.07) : .clear, in: .capsule)
+        .fixedSize()
+        .help(usage.map(UsageMeter.describe) ?? "")
+    }
+
+    private func gauge(_ label: String, remaining: Double?) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.lcd(9))
+            LCDCells(remaining: remaining, lit: working, cellWidth: 2, cellHeight: 6)
         }
     }
 }
