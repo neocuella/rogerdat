@@ -40,10 +40,19 @@ struct AccountsView: View {
                 }
             }
         }
-        .navigationTitle(only.flatMap { store.account($0) }.map { "\($0.provider.displayName) subscription" } ?? "Subscriptions")
+        .radioTopBar(only.flatMap { store.account($0) }.map { "\($0.provider.displayName) subscription" } ?? "Subscriptions")
         .toolbar {
-            Button { showAdd = true } label: { Label("Add Subscription", systemImage: "plus").labelStyle(.titleAndIcon) }
-            Button("Check All", systemImage: "arrow.clockwise") { Task { await store.refreshAllAuth() } }
+            ToolbarItem(placement: .primaryAction) {
+                HStack(spacing: 6) {
+                    Button { showAdd = true } label: { Label("Add", systemImage: "plus").labelStyle(KeyLabelStyle()) }
+                        .help("Add a subscription")
+                    Button("Check All", systemImage: "arrow.clockwise") { Task { await store.refreshAllAuth() } }
+                        .labelStyle(.iconOnly)
+                        .help("Check every subscription's sign-in")
+                }
+                .buttonStyle(KeyButtonStyle())
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
         .sheet(isPresented: $showAdd) { AddSubscriptionSheet() }
         .sheet(item: $reconnect) { AddSubscriptionSheet(reconnect: $0) }
@@ -195,9 +204,14 @@ struct ProjectsView: View {
                 .padding(.vertical, 8)
             }
         }
-        .navigationTitle(only.flatMap { store.project($0) }?.name ?? "Projects")
+        .radioTopBar(only.flatMap { store.project($0) }?.name ?? "Projects")
         .toolbar {
-            Button { importing = true } label: { Label("Add Project", systemImage: "plus").labelStyle(.titleAndIcon) }
+            ToolbarItem(placement: .primaryAction) {
+                Button { importing = true } label: { Label("Add", systemImage: "plus").labelStyle(KeyLabelStyle()) }
+                    .buttonStyle(KeyButtonStyle())
+                    .help("Add a project folder")
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { urls.forEach(store.addProject) }
@@ -342,7 +356,7 @@ struct DispatchSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Dispatch")
+        .radioTopBar("Dispatch")
     }
 }
 

@@ -63,6 +63,7 @@ struct MainView: View {
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.sidebarVisible, columns != .detailOnly)
                 // Our own sidebar button: the system one is a wide glass capsule set apart from the window
                 // buttons; this one is a small rounded square that sits right next to them.
                 .toolbar {
@@ -293,7 +294,7 @@ private struct SidebarHeader: View {
             Text(title)
             Spacer()
             Button(action: add) { Image(systemName: addSymbol) }
-                .buttonStyle(.borderless)
+                .buttonStyle(SidebarIconButtonStyle())
                 .disabled(!enabled)
                 .help(enabled ? help : "Add a subscription first")
         }
@@ -359,7 +360,7 @@ private struct ProjectSidebarRow: View {
             Label(project.name, systemImage: "folder")
             Spacer()
             Button(action: add) { Image(systemName: "person.crop.circle.badge.plus") }
-                .buttonStyle(.borderless)
+                .buttonStyle(SidebarIconButtonStyle())
                 .disabled(!canAdd)
                 .help(canAdd ? "New agent in \(project.name)" : "Add a subscription first")
         }
@@ -383,17 +384,39 @@ private struct SidebarButton: View {
     var body: some View {
         Button(action: toggle) {
             Image(systemName: "sidebar.left")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 24)
-                .background(Color.secondary.opacity(hovering ? 0.16 : 0), in: .rect(cornerRadius: 6))
-                .contentShape(.rect(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KeyButtonStyle())
         // macOS starts toolbar items well after the window buttons; pull it in next to them.
         .offset(x: visible ? 0 : -14)
         .onHover { hovering = $0 }
         .keyboardShortcut("s", modifiers: [.command, .control])
         .help(visible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
+    }
+}
+
+/// The sidebar's small add buttons: an icon that gets a rounded highlight on hover and darkens when
+/// pressed, so it reads as clickable.
+struct SidebarIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        IconBody(configuration: configuration)
+    }
+
+    private struct IconBody: View {
+        var configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(hovering && enabled ? Color.primary : Color.secondary)
+                .frame(width: 24, height: 22)
+                .background(Color.secondary.opacity(configuration.isPressed ? 0.28 : (hovering && enabled ? 0.16 : 0)),
+                            in: .rect(cornerRadius: 6))
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(.rect(cornerRadius: 6))
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+        }
     }
 }

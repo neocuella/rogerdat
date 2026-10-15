@@ -60,8 +60,7 @@ struct ActivityView: View {
         // The same radio console as the board: Dispatch, or the agent picked with Answer.
         .safeAreaBar(edge: .bottom) { DispatchConsole() }
         .onDisappear { store.clearSelection() }
-        .navigationTitle("Activity")
-        .navigationSubtitle(subtitle)
+        .radioTopBar("Activity", detail: subtitle)
         .animation(.smooth, value: waiting.map(\.id))
     }
 

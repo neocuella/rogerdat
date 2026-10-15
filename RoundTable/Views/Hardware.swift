@@ -98,7 +98,7 @@ struct StatusLED: View {
     }
 }
 
-private struct LEDLayer: NSViewRepresentable {
+struct LEDLayer: NSViewRepresentable {
     var color: NSColor?
     var blinking: Bool
 
@@ -559,36 +559,42 @@ struct AgentGauges: View {
     var context: ContextUsage?
     var since: Date?
     var working: Bool
+    /// In the top bar: the display plate's recessed panel and size, beside the title plate.
+    var plate = false
 
     var body: some View {
         let usage = store.usage[accountID]
-        // The same capsule as the plan pill beside it: height, shape and gray; a faint green while working.
         HStack(spacing: 7) {
-                if let five = usage?.fiveHour { gauge("5H", remaining: 1 - five.current / 100) }
-                if let week = usage?.week { gauge("7D", remaining: 1 - week.current / 100) }
-                gauge("CTX", remaining: context.map { 1 - $0.fraction })
-                    .help(context.map { ContextBar.describe($0) + "\n\(Int(((1 - $0.fraction) * 100).rounded()))% left" }
-                          ?? "Context left appears after the first reply")
-                if working, let since {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(LCDTimer.format(context.date.timeIntervalSince(since))).font(.lcd(10))
-                    }
-                }
+            if let five = usage?.fiveHour { gauge("5H", remaining: 1 - five.current / 100) }
+            if let week = usage?.week { gauge("7D", remaining: 1 - week.current / 100) }
+            gauge("CTX", remaining: context.map { 1 - $0.fraction })
+                .help(context.map { ContextBar.describe($0) + "\n\(Int(((1 - $0.fraction) * 100).rounded()))% left" }
+                      ?? "Context left appears after the first reply")
         }
-        .foregroundStyle(working ? Phosphor.lit : Color.secondary)
+        .foregroundStyle(working ? Phosphor.lit : (plate ? Color(white: 0.55) : Color.secondary))
         .shadow(color: working ? Phosphor.lit.opacity(0.45) : .clear, radius: 2)
-        .padding(.horizontal, 8)
-        .frame(height: AccountPill.height)
-        .background(Color.secondary.opacity(0.12), in: .capsule)
-        .background(working ? Phosphor.lit.opacity(0.07) : .clear, in: .capsule)
+        .padding(.horizontal, plate ? 10 : 8)
+        .frame(height: plate ? 24 : AccountPill.height)
+        .background {
+            if plate {
+                // The same unlit display as the title plate; a faint green while working.
+                RecessedPanel(cornerRadius: 6)
+                    .overlay(RoundedRectangle(cornerRadius: 6).fill(working ? Phosphor.lit.opacity(0.06) : .clear))
+                    .environment(\.colorScheme, .dark)
+            } else {
+                // The same capsule as the plan pill beside it on a card.
+                Capsule().fill(Color.secondary.opacity(0.12))
+                    .overlay(Capsule().fill(working ? Phosphor.lit.opacity(0.07) : .clear))
+            }
+        }
         .fixedSize()
         .help(usage.map(UsageMeter.describe) ?? "")
     }
 
     private func gauge(_ label: String, remaining: Double?) -> some View {
         HStack(spacing: 4) {
-            Text(label).font(.lcd(9))
-            LCDCells(remaining: remaining, lit: working, cellWidth: 2, cellHeight: 6)
+            Text(label).font(.lcd(plate ? 10 : 9))
+            LCDCells(remaining: remaining, lit: working, cellWidth: 2, cellHeight: plate ? 7 : 6)
         }
     }
 }
@@ -647,4 +653,209 @@ struct UsageBatteries: View {
             }
         }
     }
+}
+
+// MARK: Speaker
+
+/// The radio's speaker, in the board's top bar: a grid of punched holes, with an LED at its end that
+/// shows Dispatch: dark when idle, steady green while the Chief talks, blinking amber while it thinks,
+/// blinking green while it speaks. Drawn once; the LED blinks with Core Animation.
+struct SpeakerGrille: View {
+    @Environment(VoiceController.self) private var voice
+    var columns = 26
+    var rows = 4
+    /// On an agent's screen: when Dispatch isn't on the air, the LED shows this agent's state instead,
+    /// so the bar has one light, not two.
+    var agentStatus: AgentStatus? = nil
+
+    private static let hole: CGFloat = 4.5
+    private static let pitch: CGFloat = 7.5
+    /// The grille's width (the LED sits after it), for centering it.
+    static var width: CGFloat { CGFloat(26 - 1) * pitch + hole }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Canvas { context, size in
+                var pits = Path(), lips = Path()
+                for row in 0..<rows {
+                    for col in 0..<columns {
+                        let rect = CGRect(x: CGFloat(col) * Self.pitch, y: CGFloat(row) * Self.pitch,
+                                          width: Self.hole, height: Self.hole)
+                        pits.addEllipse(in: rect)
+                        lips.addEllipse(in: rect.offsetBy(dx: 0, dy: 0.7))
+                    }
+                }
+                // A faint lit lower edge under each hole, then the dark pit: punched into the surface.
+                context.fill(lips, with: .color(.white.opacity(0.07)))
+                context.fill(pits, with: .color(.black.opacity(0.85)))
+            }
+            .frame(width: CGFloat(columns - 1) * Self.pitch + Self.hole,
+                   height: CGFloat(rows - 1) * Self.pitch + Self.hole + 1)
+            .drawingGroup()
+
+            LEDLayer(color: ledColor, blinking: voice.overlayVisible ? (voice.phase == .thinking || voice.phase == .replying)
+                                                                  : agentStatus == .working)
+                .frame(width: 8, height: 8)
+                .help(ledHelp)
+        }
+        // Its own size, always: the toolbar otherwise squeezes it when space changes (e.g. hiding the sidebar).
+        .fixedSize()
+        .allowsHitTesting(true)
+    }
+
+    private var ledColor: NSColor? {
+        guard voice.overlayVisible else { return agentStatus.flatMap(StatusLED.color) }
+        switch voice.phase {
+        case .listening, .replying: return NSColor(Phosphor.lit)
+        case .thinking, .preparing: return .systemOrange
+        case .error: return .systemRed
+        case .idle: return nil
+        }
+    }
+
+    private var ledHelp: String {
+        guard voice.overlayVisible else { return agentStatus.map(\.label) ?? "Dispatch: standing by" }
+        switch voice.phase {
+        case .listening: return "Dispatch: listening"
+        case .thinking, .preparing: return "Dispatch: thinking"
+        case .replying: return "Dispatch: talking"
+        case .error: return "Dispatch: problem"
+        case .idle: return "Dispatch: standing by"
+        }
+    }
+}
+
+// MARK: Display plate and keys
+
+/// The top bar's title as the radio's unlit display: a recessed panel with the name in gray pixel type.
+/// Green stays for things that are live; these are labels.
+struct DisplayPlate: View {
+    var title: String
+    var detail: String = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title.uppercased()).font(.lcd(13)).foregroundStyle(Color(white: 0.62))
+            if !detail.isEmpty {
+                Text(detail.uppercased()).font(.lcd(10)).foregroundStyle(Color(white: 0.42))
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 14)
+        .frame(height: 24)
+        .background(RecessedPanel(cornerRadius: 6))
+        .fixedSize()
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// A recessed panel: darker than the bar, a dark rim, and light catching its lower edge.
+struct RecessedPanel: View {
+    var cornerRadius: CGFloat
+    var pressed = false
+    var lit = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius)
+        shape.fill(Color.black.opacity(pressed ? 0.42 : (lit ? 0.22 : 0.3)))
+            .overlay(shape.strokeBorder(Color.black.opacity(0.55), lineWidth: 1))
+            .overlay(alignment: .bottom) {
+                shape.stroke(Color.white.opacity(0.07), lineWidth: 1).offset(y: 1)
+                    .mask(Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom))
+            }
+    }
+}
+
+/// A top-bar button as a hardware key: a recessed square with the icon (and any label, in pixel type)
+/// in gray; lighter on hover, pressed in on click.
+struct KeyButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        KeyBody(configuration: configuration)
+    }
+
+    private struct KeyBody: View {
+        var configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .font(.lcd(11))
+                .textCase(.uppercase)
+                .foregroundStyle(Color(white: hovering && enabled ? 0.82 : 0.6).opacity(enabled ? 1 : 0.45))
+                .padding(.horizontal, 7)
+                .frame(minWidth: 28, minHeight: 24)
+                .background(RecessedPanel(cornerRadius: 6, pressed: configuration.isPressed, lit: hovering && enabled))
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .contentShape(.rect(cornerRadius: 6))
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+                .environment(\.colorScheme, .dark)
+        }
+    }
+}
+
+/// Icon and title side by side, sized for a key (for keys that show their name).
+struct KeyLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.font(.system(size: 12, weight: .medium))
+            configuration.title
+        }
+    }
+}
+
+/// Every screen's top bar, the same radio: the title plate on the left, the speaker in the center.
+/// (Each screen adds its own keys on the right.)
+struct RadioTopBar<Accessory: View>: ViewModifier {
+    var title: String
+    var detail: String = ""
+    /// Shown on the right, before the screen's keys (e.g. an agent's gauges).
+    var accessory: Accessory
+    /// An agent's screen: the speaker's LED shows its state.
+    var agentStatus: AgentStatus? = nil
+
+    /// Where the screen's middle is, and where macOS put the speaker before nudging it (window coordinates).
+    /// Where the screen's middle is, and where macOS put the speaker before nudging it (window coordinates).
+    @State private var screenMidX: CGFloat = 0
+    @State private var speakerMidX: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let nudge = screenMidX > 0 && speakerMidX > 0 ? (screenMidX - speakerMidX).rounded() : 0
+        return content
+            .navigationTitle("")
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { screenMidX = $0 }
+            .toolbar {
+                ToolbarItem(placement: .navigation) { DisplayPlate(title: title, detail: detail) }
+                    .sharedBackgroundVisibility(.hidden)
+                // macOS centers this between the items on either side, so it drifts toward the lighter side;
+                // nudged back to the middle of the screen. The slot is widened by the nudge on both sides
+                // (its center doesn't move), so the nudged speaker is never clipped.
+                ToolbarItem(placement: .principal) {
+                    SpeakerGrille(agentStatus: agentStatus)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { speakerMidX = $0 - nudge }
+                        .offset(x: nudge)
+                        .padding(.horizontal, abs(nudge))
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .primaryAction) { accessory }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+    }
+}
+
+extension View {
+    func radioTopBar(_ title: String, detail: String = "") -> some View {
+        modifier(RadioTopBar(title: title, detail: detail, accessory: EmptyView()))
+    }
+
+    func radioTopBar<Accessory: View>(_ title: String, status: AgentStatus? = nil,
+                                      @ViewBuilder accessory: () -> Accessory) -> some View {
+        modifier(RadioTopBar(title: title, accessory: accessory(), agentStatus: status))
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether the main window's sidebar is showing.
+    @Entry var sidebarVisible = true
 }

@@ -38,28 +38,10 @@ struct AgentDetailView: View {
                 }
                 .scrollEdgeEffectStyle(.soft, for: .all)
                 .onAppear { rt.loadHistoryIfNeeded() }
-                .navigationTitle("")
+                .radioTopBar(agent.name, status: rt.status) { EmptyView() }
                 .toolbar {
-                    // Laid out like a card's header: name and plan, then where it works and its limits.
-                    ToolbarItem(placement: .navigation) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 8) {
-                                Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1).fixedSize()
-                                AccountPill(accountID: agent.accountID, maxEmailWidth: 120)
-                                AgentGauges(accountID: agent.accountID, context: rt.context,
-                                            since: rt.turnStartedAt, working: rt.status == .working)
-                            }
-                            if let project = store.project(agent.projectID) {
-                                Label(project.name, systemImage: "folder").labelStyle(.titleAndIcon)
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.leading, 6)
-                        .help("\(agent.preset.displayName) permissions\(agent.isolated ? ", isolated worktree" : "")")
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-
-                    // Status the way the card shows it: words only when there's something to read, then timer and LED.
+                    // One group on the right, in a fixed order: status words, the gauges (limits, this thread's
+                    // context, the turn's time; plan and project are on the sidebar row), then the keys at the edge.
                     ToolbarItem(placement: .primaryAction) {
                         HStack(spacing: 8) {
                             if rt.status != .working && rt.status != .idle {
@@ -67,36 +49,42 @@ struct AgentDetailView: View {
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(rt.status.color)
                                     .lineLimit(1)
+                                    .help(rt.status.label)
                             }
-                            StatusLED(status: rt.status)
+                            AgentGauges(accountID: agent.accountID, context: rt.context,
+                                        since: rt.turnStartedAt, working: rt.status == .working, plate: true)
+                                .help("\(agent.preset.displayName) permissions\(agent.isolated ? ", isolated worktree" : "")")
+                            if !rt.changedFiles.isEmpty {
+                                Button { showFiles.toggle() } label: {
+                                    Label("\(rt.changedFiles.count)", systemImage: "doc.badge.ellipsis")
+                                        .labelStyle(KeyLabelStyle())
+                                }
+                                .buttonStyle(KeyButtonStyle())
+                                .help("\(rt.changedFiles.count) changed file\(rt.changedFiles.count == 1 ? "" : "s")")
+                                .popover(isPresented: $showFiles, arrowEdge: .bottom) { changedFiles(rt) }
+                            }
+                            keys(agent, rt)
                         }
-                        .padding(.horizontal, 4)
-                        .help(rt.status == .working ? (rt.currentStep.nonEmpty ?? "Working") : rt.status.label)
                     }
                     .sharedBackgroundVisibility(.hidden)
-
-                    if !rt.changedFiles.isEmpty {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button { showFiles.toggle() } label: {
-                                Label("\(rt.changedFiles.count) changed", systemImage: "doc.badge.ellipsis")
-                                    .labelStyle(.titleAndIcon)
-                            }
-                            .popover(isPresented: $showFiles, arrowEdge: .bottom) { changedFiles(rt) }
-                        }
-                    }
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button("Edit", systemImage: "slider.horizontal.3") { store.editingAgentID = agentID }
-                            .help("Edit \(agent.name)")
-                        Button("Open in Terminal", systemImage: "terminal") { rt.openInTerminal() }
-                            .help("Stop here and continue this same thread in the real CLI")
-                        if let onBack {
-                            Button(action: onBack) { Label("Agent Board", systemImage: "rectangle.grid.2x2") }
-                                .keyboardShortcut(.cancelAction)
-                                .help("Back to the Agent Board (Esc)")
-                        }
-                    }
                 }
         }
+    }
+
+    private func keys(_ agent: AgentConfig, _ rt: AgentRuntime) -> some View {
+                        HStack(spacing: 6) {
+                            Button("Edit", systemImage: "slider.horizontal.3") { store.editingAgentID = agentID }
+                                .help("Edit \(agent.name)")
+                            Button("Open in Terminal", systemImage: "terminal") { rt.openInTerminal() }
+                                .help("Stop here and continue this same thread in the real CLI")
+                            if let onBack {
+                                Button(action: onBack) { Label("Agent Board", systemImage: "rectangle.grid.2x2") }
+                                    .keyboardShortcut(.cancelAction)
+                                    .help("Back to the Agent Board (Esc)")
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(KeyButtonStyle())
     }
 
     private func transcript(_ agent: AgentConfig, _ rt: AgentRuntime) -> some View {

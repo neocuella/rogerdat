@@ -81,10 +81,10 @@ struct WorkspaceView: View {
             .toolbar { toolbar(pages: pages, current: current) }
             .onChange(of: pages) { if page >= pages { page = pages - 1 } }
         }
+        // The radio's speaker at the top, its console at the bottom.
+        .radioTopBar("Agent Board")
         // The board's bottom is the radio: type to Dispatch on its LCD, or hold the talk button.
         .safeAreaBar(edge: .bottom) { DispatchConsole() }
-        // No title or filter: the board is the whole view, and opening/closing agents decides what's on it.
-        .navigationTitle("")
     }
 
     /// ⌘1–⌘6 tune the console to the card in that slot of the page; Esc back to Dispatch.
@@ -105,15 +105,17 @@ struct WorkspaceView: View {
     @ToolbarContentBuilder
     private func toolbar(pages: Int, current: Int) -> some ToolbarContent {
         if pages > 1 {
-            ToolbarItem {
-                HStack(spacing: 4) {
+            ToolbarItem(placement: .primaryAction) {
+                HStack(spacing: 6) {
                     Button { page = max(0, current - 1) } label: { Image(systemName: "chevron.left") }
                         .disabled(current == 0)
-                    Text("\(current + 1) / \(pages)").monospacedDigit().font(.callout)
+                    Text("\(current + 1)/\(pages)").font(.lcd(12)).foregroundStyle(Color(white: 0.6))
                     Button { page = min(pages - 1, current + 1) } label: { Image(systemName: "chevron.right") }
                         .disabled(current >= pages - 1)
                 }
+                .buttonStyle(KeyButtonStyle())
             }
+            .sharedBackgroundVisibility(.hidden)
         }
     }
 }
