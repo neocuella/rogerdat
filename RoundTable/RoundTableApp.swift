@@ -7,6 +7,7 @@ struct RoundTableApp: App {
     @State private var voice: VoiceController
 
     init() {
+        HardwareFont.register()
         let store = AppStore()
         _store = State(initialValue: store)
         _voice = State(initialValue: VoiceController(store: store))

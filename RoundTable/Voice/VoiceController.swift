@@ -195,6 +195,7 @@ final class VoiceController {
     private func begin() {
         guard phase == .idle || phase == .replying || isError else { return }
         voice.stop()
+        voice.keyUp()
         hideTask?.cancel()
         heard = ""
         reply = ""
@@ -258,6 +259,10 @@ final class VoiceController {
     }
 
     // MARK: Showing
+
+    /// The board's push-to-talk button: the same as holding Right Option.
+    func pressToTalk() { begin() }
+    func releaseToTalk() { finish() }
 
     /// The Chief is talking about this agent, in the app.
     func names(_ id: UUID) -> Bool { overlayVisible && inApp && highlighted.contains(id) }

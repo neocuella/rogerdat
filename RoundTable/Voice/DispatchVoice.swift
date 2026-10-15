@@ -110,6 +110,18 @@
         }
     }
 
+    /// The key-up chirp when the Chief starts talking: a crackle of static and the radio pip.
+    /// Fire and forget; it doesn't hold anything up.
+    func keyUp() {
+        guard !muted else { return }
+        setUpEngine()
+        guard engineReady else { return }
+        player.scheduleBuffer(Self.noise(seconds: 0.05, amplitude: 0.12, format: format))
+        player.scheduleBuffer(Self.beep(frequency: 1250, seconds: 0.07, format: format))
+        player.scheduleBuffer(Self.noise(seconds: 0.03, amplitude: 0.08, format: format))
+        player.play()
+    }
+
     private func playRadio(_ speech: [AVAudioPCMBuffer]) async {
         setUpEngine()
         guard engineReady else { return }

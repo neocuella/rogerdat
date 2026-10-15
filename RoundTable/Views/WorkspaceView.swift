@@ -83,7 +83,8 @@ struct WorkspaceView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
-        .safeAreaBar(edge: .bottom) { FloatingBar(agentID: nil) }
+        // The board's bottom is the radio: type to Dispatch on its LCD, or hold the talk button.
+        .safeAreaBar(edge: .bottom) { DispatchConsole() }
         // No title or filter: the board is the whole view, and opening/closing agents decides what's on it.
         .navigationTitle("")
     }
@@ -155,8 +156,6 @@ struct AgentCard: View {
         .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: .rect(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14)
             .strokeBorder(hovering ? agent.color.opacity(0.5) : Color.secondary.opacity(0.18)))
-        // Color rises from the bottom edge while the agent works.
-        .overlay { CardGlow(active: rt.status == .working, cornerRadius: 14) }
         // Named to Dispatch: a ring in the agent's color.
         .overlay {
             RoundedRectangle(cornerRadius: 14)
@@ -177,18 +176,23 @@ struct AgentCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1)
+                        .fixedSize()
                     AccountPill(accountID: agent.accountID)
                 }
                 UsageMeter(accountID: agent.accountID)
             }
             Spacer(minLength: 6)
-            Text(statusText(rt))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(rt.status == .working ? agent.color : (rt.status == .idle ? .secondary : rt.status.color))
-                .lineLimit(1)
-            if rt.status == .working {
-                ElapsedText(since: rt.turnStartedAt).font(.caption).foregroundStyle(.secondary)
+            // Words only when the Chief has something to read; the LED and timer say the rest.
+            if rt.status != .working && rt.status != .idle {
+                Text(statusText(rt))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(rt.status.color)
+                    .lineLimit(1)
+            } else {
+                LCDTimer(since: rt.turnStartedAt, on: rt.status == .working)
+                    .help(rt.status == .working ? "Working on this turn" : "Idle")
             }
+            StatusLED(status: rt.status)
             Menu { menuItems(rt) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)

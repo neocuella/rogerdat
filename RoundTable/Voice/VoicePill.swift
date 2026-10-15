@@ -78,19 +78,23 @@ struct VoicePillView: View {
 /// Chief's words (newest kept in view) or Dispatch's reply.
 struct VoiceLine: View {
     @Environment(VoiceController.self) private var voice
+    /// Text and bar colors; the board's LCD passes its phosphor greens.
+    var primary: Color = .primary
+    var secondary: Color = .secondary
+    var tint: Color = .accentColor
 
     var body: some View {
         HStack(spacing: 8) {
             Group {
                 if voice.phase == .listening || voice.phase == .thinking {
-                    LevelBars(followsVoice: voice.phase == .listening)
+                    LevelBars(followsVoice: voice.phase == .listening).foregroundStyle(tint)
                 } else {
                     Image(systemName: icon).foregroundStyle(iconStyle)
                 }
             }
             .frame(width: 18)
             Text(text.isEmpty ? placeholder : text)
-                .foregroundStyle(text.isEmpty ? .secondary : .primary)
+                .foregroundStyle(text.isEmpty ? secondary : primary)
                 .lineLimit(1)
                 // While talking, the newest words matter: cut the start, not the end.
                 .truncationMode(voice.phase == .replying ? .tail : .head)
@@ -109,7 +113,7 @@ struct VoiceLine: View {
     private var iconStyle: Color {
         switch voice.phase {
         case .error: .orange
-        default: .secondary
+        default: secondary
         }
     }
 
@@ -146,7 +150,7 @@ struct LevelBars: View {
                                             : 0.35 + 0.25 * sin(t * 3 - Double(i) * 0.9)
                     let h = max(barWidth, size.height * min(1, 0.18 + base * wave))
                     let rect = CGRect(x: CGFloat(i) * (barWidth + spacing), y: (size.height - h) / 2, width: barWidth, height: h)
-                    context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(.accentColor))
+                    context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .foreground)
                 }
             }
         }

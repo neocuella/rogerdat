@@ -1,0 +1,390 @@
+import AppKit
+import CoreText
+import QuartzCore
+import SwiftUI
+
+// The walkie-talkie details: a rubber console with a speaker grille, a backlit LCD, a push-to-talk
+// button and status LEDs. Only Dispatch's surfaces and small card details use them; the rest of the
+// app stays plain. Everything is drawn statically or animated by Core Animation, so it costs no
+// per-frame work in the app.
+
+// MARK: Palette and type
+
+enum Phosphor {
+    /// Lit LCD text and the talk ring: the green of a backlit radio screen.
+    static let lit = Color(red: 0.62, green: 1.0, blue: 0.42)
+    /// Unlit segments and placeholder text.
+    static let dim = Color(red: 0.33, green: 0.52, blue: 0.25)
+    /// The screen itself, off and on.
+    static let screenOff = Color(red: 0.035, green: 0.06, blue: 0.035)
+    static let screenOn = Color(red: 0.06, green: 0.13, blue: 0.05)
+    static let rubber = Color(white: 0.085)
+}
+
+enum HardwareFont {
+    static let name = "Departure Mono"
+
+    /// Registers the bundled LCD font (SIL Open Font License, see Resources/Fonts).
+    static func register() {
+        guard let url = Bundle.main.url(forResource: "DepartureMono-Regular", withExtension: "otf") else { return }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+}
+
+extension Font {
+    static func lcd(_ size: CGFloat) -> Font { .custom(HardwareFont.name, size: size) }
+}
+
+// MARK: Surfaces
+
+/// A speaker-grille dot pattern, drawn once per size.
+struct GrilleTexture: View {
+    var spacing: CGFloat = 6
+    var dot: CGFloat = 2.2
+
+    var body: some View {
+        Canvas { context, size in
+            var holes = Path()
+            var row = 0
+            var y = spacing / 2
+            while y < size.height {
+                var x = spacing / 2 + (row.isMultiple(of: 2) ? 0 : spacing / 2)
+                while x < size.width {
+                    holes.addEllipse(in: CGRect(x: x - dot / 2, y: y - dot / 2, width: dot, height: dot))
+                    x += spacing
+                }
+                y += spacing * 0.87
+                row += 1
+            }
+            // A hole reads as a dark pit with a faint lit lower lip.
+            context.fill(holes, with: .color(.black.opacity(0.75)))
+            context.translateBy(x: 0, y: 0.6)
+            context.stroke(holes, with: .color(.white.opacity(0.05)), lineWidth: 0.5)
+        }
+        .drawingGroup()
+        .allowsHitTesting(false)
+    }
+}
+
+/// Matte black rubber with a soft sheen toward the top.
+struct RubberSurface: View {
+    var body: some View {
+        LinearGradient(colors: [Color(white: 0.13), Phosphor.rubber, Color(white: 0.06)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+}
+
+// MARK: LED
+
+/// A small domed status light. Working blinks green like a radio's transmit light, needing the Chief is
+/// steady amber, problems are red, idle is dark glass. The blink is a Core Animation loop.
+struct StatusLED: View {
+    var status: AgentStatus
+    var size: CGFloat = 9
+
+    var body: some View {
+        LEDLayer(color: Self.color(status), blinking: status == .working)
+            .frame(width: size, height: size)
+            .help(status.label)
+    }
+
+    static func color(_ status: AgentStatus) -> NSColor? {
+        switch status {
+        case .working: NSColor(Phosphor.lit)
+        case .needsYou: .systemOrange
+        case .error, .rateLimited: .systemRed
+        case .idle, .done, .interrupted: nil
+        }
+    }
+}
+
+private struct LEDLayer: NSViewRepresentable {
+    var color: NSColor?
+    var blinking: Bool
+
+    func makeNSView(context: Context) -> LEDView { LEDView() }
+    func updateNSView(_ view: LEDView, context: Context) { view.set(color: color, blinking: blinking) }
+}
+
+final class LEDView: NSView {
+    private let lens = CAGradientLayer()
+    private let shine = CALayer()
+    private var current: (NSColor?, Bool)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        lens.type = .radial
+        lens.startPoint = CGPoint(x: 0.5, y: 0.6)
+        lens.endPoint = CGPoint(x: 1.1, y: 0.0)
+        lens.borderWidth = 0.5
+        lens.borderColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        layer?.addSublayer(lens)
+        shine.backgroundColor = NSColor.white.withAlphaComponent(0.55).cgColor
+        layer?.addSublayer(shine)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        lens.frame = bounds
+        lens.cornerRadius = bounds.width / 2
+        let s = bounds.width * 0.3
+        shine.frame = CGRect(x: bounds.width * 0.24, y: bounds.height * 0.52, width: s, height: s * 0.7)
+        shine.cornerRadius = s / 2
+    }
+
+    func set(color: NSColor?, blinking: Bool) {
+        if let current, current.0 == color, current.1 == blinking { return }
+        current = (color, blinking)
+        lens.removeAnimation(forKey: "blink")
+        if let color {
+            lens.colors = [color.blended(withFraction: 0.35, of: .white)!.cgColor, color.cgColor,
+                           color.blended(withFraction: 0.45, of: .black)!.cgColor]
+            lens.shadowColor = color.cgColor
+            lens.shadowRadius = 4
+            lens.shadowOpacity = 0.9
+            lens.shadowOffset = .zero
+            shine.opacity = 0.7
+        } else {
+            // Off: dark glass, just the reflection.
+            lens.colors = [NSColor(white: 0.28, alpha: 1).cgColor, NSColor(white: 0.12, alpha: 1).cgColor,
+                           NSColor(white: 0.05, alpha: 1).cgColor]
+            lens.shadowOpacity = 0
+            shine.opacity = 0.25
+        }
+        if blinking {
+            let blink = CAKeyframeAnimation(keyPath: "opacity")
+            blink.values = [1, 1, 0.25, 1]
+            blink.keyTimes = [0, 0.55, 0.75, 1]
+            blink.duration = 1.4
+            blink.repeatCount = .infinity
+            lens.add(blink, forKey: "blink")
+        }
+    }
+}
+
+// MARK: LCD
+
+/// A tiny backlit screen for a short reading, like a radio's channel display. Lit while `on`.
+struct LCDChip<Content: View>: View {
+    var on: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .font(.lcd(12))
+            .monospacedDigit()
+            .foregroundStyle(on ? Phosphor.lit : Phosphor.dim)
+            .shadow(color: on ? Phosphor.lit.opacity(0.55) : .clear, radius: 3)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(on ? Phosphor.screenOn : Phosphor.screenOff, in: .rect(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.black.opacity(0.7), lineWidth: 1))
+    }
+}
+
+/// Elapsed time as LCD digits ("01:38"), ticking once a second.
+struct LCDTimer: View {
+    var since: Date?
+    var on: Bool
+
+    var body: some View {
+        LCDChip(on: on) {
+            if let since, on {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(Self.format(context.date.timeIntervalSince(since)))
+                }
+            } else {
+                Text("--:--")
+            }
+        }
+    }
+
+    static func format(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                         : String(format: "%02d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: Push to talk
+
+/// The round rubber talk button. Hold it to talk to Dispatch, like holding Right Option.
+/// It sinks when pressed, its ring lights green while Dispatch listens, and the trackpad taps.
+/// With `send` set (something typed on the LCD), it becomes the send key: arrow icon, a click sends.
+struct PushToTalkButton: View {
+    @Environment(VoiceController.self) private var voice
+    var size: CGFloat = 52
+    var send: (() -> Void)? = nil
+    /// Shared with the console, so its screen can say what the button does.
+    @Binding var hovering: Bool
+    @State private var pressed = false
+
+    var body: some View {
+        let live = (voice.overlayVisible && voice.phase == .listening) || send != nil
+        let lifted = hovering && !pressed
+        ZStack {
+            // The metal ring it sits in, lit while listening.
+            Circle()
+                .fill(LinearGradient(colors: [Color(white: 0.32), Color(white: 0.1)], startPoint: .top, endPoint: .bottom))
+            Circle()
+                .strokeBorder(live ? Phosphor.lit : (lifted ? Phosphor.dim : Color(white: 0.2)), lineWidth: 2.5)
+                .shadow(color: live ? Phosphor.lit.opacity(0.8) : (lifted ? Phosphor.lit.opacity(0.35) : .clear), radius: 6)
+                .padding(1.5)
+            // The rubber dome.
+            Circle()
+                .fill(RadialGradient(colors: [Color(white: pressed ? 0.12 : (lifted ? 0.28 : 0.22)), Color(white: 0.07)],
+                                     center: UnitPoint(x: 0.42, y: pressed ? 0.5 : 0.32),
+                                     startRadius: 1, endRadius: size * 0.45))
+                .padding(size * 0.14)
+                .shadow(color: .black.opacity(pressed ? 0.2 : 0.7), radius: pressed ? 1 : (lifted ? 5 : 3),
+                        y: pressed ? 0 : (lifted ? 3 : 2))
+                .scaleEffect(pressed ? 0.95 : (lifted ? 1.03 : 1))
+            Image(systemName: send == nil ? "mic.fill" : "arrow.up")
+                .font(.system(size: size * 0.24, weight: .semibold))
+                .foregroundStyle(live ? Phosphor.lit : Color(white: lifted ? 0.7 : 0.42))
+                .scaleEffect(pressed ? 0.95 : (lifted ? 1.03 : 1))
+        }
+        .frame(width: size, height: size)
+        .contentShape(.circle)
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .animation(.smooth(duration: 0.15), value: hovering)
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                guard !pressed else { return }
+                pressed = true
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                if send == nil { voice.pressToTalk() }
+            }
+            .onEnded { _ in
+                pressed = false
+                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                if let send { send() } else { voice.releaseToTalk() }
+            })
+        .animation(.easeOut(duration: 0.08), value: pressed)
+        .animation(.smooth(duration: 0.2), value: live)
+        .animation(.smooth(duration: 0.2), value: send == nil)
+        .help(send == nil ? "Hold to talk to Dispatch (or hold Right Option)" : "Send to Dispatch (Return)")
+        .accessibilityLabel(send == nil ? "Push to talk" : "Send")
+    }
+}
+
+// MARK: Console
+
+/// The Agent Board's bottom: a rubber console with a speaker grille, a backlit LCD for typing to
+/// Dispatch (and showing what it hears and says), and the push-to-talk button.
+struct DispatchConsole: View {
+    @Environment(AppStore.self) private var store
+    @Environment(VoiceController.self) private var voice
+    @State private var text = ""
+    @State private var feedback = ""
+    /// Debug: ROUNDTABLE_DEMO_HOVER=1 starts with the talk button hovered, for screenshots.
+    @State private var buttonHovered = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_HOVER"] != nil
+    @FocusState private var focused: Bool
+
+    private var voiceMode: Bool { voice.overlayVisible && voice.inApp }
+    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Something typed and Dispatch isn't on the radio: the big button sends it.
+    private var sendAction: (() -> Void)? {
+        guard hasText, !voiceMode else { return nil }
+        return { submit() }
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            screen
+            // One button: hold to talk, or send what's typed.
+            PushToTalkButton(send: sendAction, hovering: $buttonHovered)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background {
+            // Same width and top corners as the cards above; square at the bottom, where it meets the window edge.
+            let shape = UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
+            ZStack {
+                RubberSurface()
+                GrilleTexture().opacity(0.9)
+            }
+            .clipShape(shape)
+            // The top edge: a lit lip, as if molded.
+            .overlay {
+                shape.stroke(Color.white.opacity(0.13), lineWidth: 1)
+                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35)))
+            }
+            .shadow(color: .black.opacity(0.35), radius: 8, y: -2)
+        }
+        .padding(.horizontal, 16)
+        .environment(\.colorScheme, .dark)
+        .onAppear { voice.barsOnScreen += 1 }
+        .onDisappear { voice.barsOnScreen -= 1 }
+    }
+
+    /// The recessed screen: dark when idle, backlit green when typing or when Dispatch is on.
+    private var screen: some View {
+        let lit = focused || voiceMode || !feedback.isEmpty
+        return HStack(spacing: 10) {
+            Group {
+                if voiceMode {
+                    VoiceLine(primary: Phosphor.lit, secondary: Phosphor.dim, tint: Phosphor.lit)
+                } else if !feedback.isEmpty {
+                    Text(feedback).lineLimit(1)
+                } else if buttonHovered && !hasText {
+                    // Hovering the button: the screen says what it does.
+                    HStack(spacing: 6) {
+                        Text("HOLD TO TALK OR RIGHT")
+                        // The pixel font has no ⌥, so the key is the system symbol at the same size.
+                        Image(systemName: "option").font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Phosphor.dim)
+                    .help("Hold this button, or hold the Right Option key")
+                } else {
+                    TextField("", text: $text, prompt: Text("Rick: look for…   or   Rick and Ana: check…")
+                        .foregroundStyle(Phosphor.dim))
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .onSubmit(submit)
+                }
+            }
+            .font(.lcd(14))
+            .foregroundStyle(Phosphor.lit)
+            .shadow(color: lit ? Phosphor.lit.opacity(0.45) : .clear, radius: 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            let working = store.agents.filter { store.runtime(for: $0.id).status == .working }.count
+            Text(String(format: "CH %02d", working))
+                .font(.lcd(11))
+                .foregroundStyle(lit ? Phosphor.lit.opacity(0.7) : Phosphor.dim)
+                .help("\(working) agent\(working == 1 ? "" : "s") working")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .background(lit ? Phosphor.screenOn : Phosphor.screenOff, in: .rect(cornerRadius: 8))
+        // Recessed into the rubber: dark rim, light catching the bottom edge.
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.9), lineWidth: 1.5))
+        .overlay(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1).offset(y: 1).mask(
+                Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom))
+        }
+        .frame(maxWidth: 760)
+        .contentShape(.rect)
+        .onTapGesture { focused = true }
+        .animation(.smooth(duration: 0.2), value: lit)
+    }
+
+    private func submit() {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return }
+        feedback = store.dispatch(message)
+        text = ""
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            feedback = ""
+        }
+    }
+}
