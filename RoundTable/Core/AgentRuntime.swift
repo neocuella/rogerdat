@@ -169,19 +169,6 @@ final class AgentRuntime {
         }
     }
 
-    /// The latest images this agent made or showed, newest first (for the board card).
-    var recentImages: [String] {
-        var seen = Set<String>(), out: [String] = []
-        for item in transcript.reversed() {
-            for path in item.imagePaths.reversed().map(ImagePaths.normalize) where !seen.contains(path) {
-                seen.insert(path)
-                if FileManager.default.fileExists(atPath: path) { out.append(path) }
-            }
-            if out.count >= 4 { break }
-        }
-        return out
-    }
-
     /// Codex writes context and limits to the thread file, not the --json stream; read them after each turn.
     private func refreshCodexUsage() {
         guard let store, let agent = store.agent(agentID), let sid = agent.sessionID,

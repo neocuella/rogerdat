@@ -78,6 +78,12 @@ struct MainView: View {
                 if let slot = request.slot { store.place(id, inSlot: slot) }
             }, preselectedProject: request.project)
         }
+        .onChange(of: store.newAgentRequested) {
+            if store.newAgentRequested {
+                store.newAgentRequested = false
+                showNewAgent = true
+            }
+        }
         .onChange(of: showNewAgent) {
             if showNewAgent {
                 newAgentRequest = NewAgentRequest(project: nil, slot: store.newAgentSlot)

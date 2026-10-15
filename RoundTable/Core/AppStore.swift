@@ -321,28 +321,48 @@ final class AppStore {
     /// The board's current grid (set by the board), for moving the selection with the arrow keys.
     @ObservationIgnored var boardLayout = (columns: 3, perPage: 6, page: 0)
 
-    /// Moves the selected card one step on the board, skipping empty bays; with none selected, picks the
-    /// first card on the page. Returns false when nothing moved.
+    /// An empty bay selected on the board (arrow keys, ⌘1–⌘6): Return there adds an agent in it.
+    var selectedEmptySlot: Int?
+
+    /// The selected slot, whether it holds a card or is empty.
+    var selectedSlot: Int? {
+        selectedAgentID.flatMap { id in agents.first { $0.id == id && $0.isOnWorkspace }?.boardSlot } ?? selectedEmptySlot
+    }
+
+    /// Selects a slot: its card if it has one, otherwise the empty bay.
+    func selectSlot(_ slot: Int) {
+        if let agent = agents.first(where: { $0.isOnWorkspace && $0.boardSlot == slot }) {
+            selectedAgentID = agent.id
+            selectedEmptySlot = nil
+        } else {
+            selectedAgentID = nil
+            selectedEmptySlot = slot
+        }
+    }
+
+    func clearSelection() {
+        selectedAgentID = nil
+        selectedEmptySlot = nil
+    }
+
+    /// Moves the selection one slot on the board's grid, empty bays included; with nothing selected,
+    /// picks the page's first slot. Returns false at the edge.
     @discardableResult
     func moveSelection(dx: Int, dy: Int) -> Bool {
         let (cols, perPage, page) = boardLayout
-        let open = agents.filter(\.isOnWorkspace)
         let first = page * perPage
-        let bySlot = Dictionary(open.compactMap { a in a.boardSlot.map { ($0, a.id) } }, uniquingKeysWith: { a, _ in a })
-        guard let current = selectedAgentID.flatMap({ id in open.first { $0.id == id }?.boardSlot }),
-              (first..<first + perPage).contains(current) else {
-            guard let start = (first..<first + perPage).first(where: { bySlot[$0] != nil }) else { return false }
-            selectedAgentID = bySlot[start]
+        guard let current = selectedSlot, (first..<first + perPage).contains(current) else {
+            selectSlot(first)
             return true
         }
-        var col = (current - first) % cols, row = (current - first) / cols
-        let rows = perPage / cols
-        while true {
-            col += dx; row += dy
-            guard (0..<cols).contains(col), (0..<rows).contains(row) else { return false }
-            if let id = bySlot[first + row * cols + col] { selectedAgentID = id; return true }
-        }
+        let col = (current - first) % cols + dx, row = (current - first) / cols + dy
+        guard (0..<cols).contains(col), (0..<perPage / cols).contains(row) else { return false }
+        selectSlot(first + row * cols + col)
+        return true
     }
+
+    /// Set when the console asks for a new agent in the selected bay (Return); the main view opens the sheet.
+    var newAgentRequested = false
 
     /// Set by an empty bay that asked for a new agent: the slot the new agent should take.
     @ObservationIgnored var newAgentSlot: Int?
@@ -352,6 +372,8 @@ final class AppStore {
         guard agent(id)?.isOnWorkspace == true,
               !agents.contains(where: { $0.isOnWorkspace && $0.boardSlot == slot && $0.id != id }) else { return }
         updateAgent(id) { $0.boardSlot = slot }
+        // Made for a selected bay: it's selected now, ready to message.
+        if selectedEmptySlot == slot { selectSlot(slot) }
     }
 
     /// Gives every open card without a slot the first free one, in board order, and clears closed cards' slots.

@@ -83,18 +83,3 @@ struct ImageThumbnail: View {
         }.value
     }
 }
-
-/// The latest images on a board card, as small squares.
-struct ImageStrip: View {
-    var paths: [String]
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(paths, id: \.self) { path in
-                ImageThumbnail(path: path, maxHeight: 64, maxWidth: 96)
-
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}

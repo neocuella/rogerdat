@@ -75,7 +75,7 @@ struct WorkspaceView: View {
             .padding(.top, 12)
             .padding(.bottom, 12)
             // Clicking the board around the cards tunes the console back to Dispatch.
-            .background { Color.clear.contentShape(.rect).onTapGesture { store.selectedAgentID = nil } }
+            .background { Color.clear.contentShape(.rect).onTapGesture { store.clearSelection() } }
             .background { slotShortcuts(page: current, perPage: perPage, open: open) }
             .animation(.smooth(duration: 0.3), value: open.map(\.boardSlot))
             .toolbar { toolbar(pages: pages, current: current) }
@@ -100,16 +100,12 @@ struct WorkspaceView: View {
     private func slotShortcuts(page: Int, perPage: Int, open: [AgentConfig]) -> some View {
         ZStack {
             ForEach(0..<perPage, id: \.self) { i in
-                Button("") {
-                    if let agent = open.first(where: { $0.boardSlot == page * perPage + i }) {
-                        store.selectedAgentID = agent.id
-                    }
-                }
+                Button("") { store.selectSlot(page * perPage + i) }
                 .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
             }
-            Button("") { store.selectedAgentID = nil }
+            Button("") { store.clearSelection() }
                 .keyboardShortcut(.cancelAction)
-                .disabled(store.selectedAgentID == nil)
+                .disabled(store.selectedSlot == nil)
         }
         .opacity(0)
         .allowsHitTesting(false)
@@ -148,10 +144,6 @@ struct AgentCard: View {
             header(rt)
             Divider().opacity(0.5)
             tail(rt)
-            let images = rt.recentImages
-            if !images.isEmpty {
-                ImageStrip(paths: images).padding(.horizontal, 12).padding(.bottom, 6)
-            }
             footer(rt)
         }
         .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: .rect(cornerRadius: 14))
@@ -170,7 +162,7 @@ struct AgentCard: View {
         // Click to tune the console to this agent; again to go back to Dispatch. Double-click expands.
         .contentShape(.rect)
         .simultaneousGesture(TapGesture().onEnded {
-            store.selectedAgentID = selected ? nil : agent.id
+            if selected { store.clearSelection() } else if let slot = agent.boardSlot { store.selectSlot(slot) }
         })
         .onAppear { rt.loadHistoryIfNeeded() }
         .contextMenu { menuItems(rt) }
@@ -338,12 +330,29 @@ private struct TailLine: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            line
+            // Images sit where they happened in the conversation, as small thumbnails.
+            let images = Array(NSOrderedSet(array: item.imagePaths.map(ImagePaths.normalize))) as? [String] ?? []
+            if !images.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(images.filter { FileManager.default.fileExists(atPath: $0) }, id: \.self) { path in
+                        ImageThumbnail(path: path, maxHeight: 96, maxWidth: 170)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var line: some View {
         switch item.kind {
         case .user:
             Text("› \(item.text)").foregroundStyle(tint).lineLimit(3)
         case .assistant:
             // Inline styling only: cards stay compact; the full layout is in the expanded view.
-            MarkdownInline.text(Self.compact(item.text)).foregroundStyle(.primary).lineLimit(8).textSelection(.enabled)
+            // Not selectable: a click on a card selects the card (copying is in the expanded view).
+            MarkdownInline.text(Self.compact(item.text)).foregroundStyle(.primary).lineLimit(8)
         case .tool:
             Text("· \(item.text)").foregroundStyle(item.failed ? .red : .secondary).lineLimit(1)
         case .thinking:
@@ -351,7 +360,7 @@ private struct TailLine: View {
         case .notice:
             Text("— \(item.text) —").foregroundStyle(.tertiary).lineLimit(1)
         case .image:
-            Text("▣ image").foregroundStyle(.secondary)
+            EmptyView()   // the thumbnail below is the line
         case .error:
             Text("✕ \(item.text)").foregroundStyle(.red).lineLimit(3)
         }
@@ -413,6 +422,7 @@ private struct Bench: View {
 /// An empty slot on the board: a recessed bay with a faint grille, waiting for a card. Click it to pick
 /// which agent goes there.
 private struct EmptyBay: View {
+    @Environment(AppStore.self) private var store
     var slot: Int
     var available: [AgentConfig]
     var newAgent: () -> Void
@@ -421,20 +431,29 @@ private struct EmptyBay: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14)
+        let selected = store.selectedEmptySlot == slot
+        let lit = hovering || selected
         // With nobody to pick, it goes straight to New Agent; otherwise it lists who can go here.
         Button { if available.isEmpty { newAgent() } else { picking = true } } label: {
             ZStack {
                 shape.fill(Color.black.opacity(0.16))
-                GrilleTexture(spacing: 7, dot: 1.8).opacity(hovering ? 0.5 : 0.3).clipShape(shape)
+                GrilleTexture(spacing: 7, dot: 1.8).opacity(lit ? 0.5 : 0.3).clipShape(shape)
                 VStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 15, weight: .medium))
                     Text(available.isEmpty ? "NEW AGENT" : "OPEN AN AGENT").font(.lcd(11))
                 }
-                .foregroundStyle(hovering ? Phosphor.lit.opacity(0.8) : Phosphor.dim.opacity(0.7))
-                .shadow(color: hovering ? Phosphor.lit.opacity(0.4) : .clear, radius: 3)
+                .foregroundStyle(lit ? Phosphor.lit.opacity(0.8) : Phosphor.dim.opacity(0.7))
+                .shadow(color: lit ? Phosphor.lit.opacity(0.4) : .clear, radius: 3)
             }
             .overlay(shape.strokeBorder(Color.secondary.opacity(hovering ? 0.3 : 0.16),
                                         style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+            // Selected from the keyboard: the same green ring as a selected card.
+            .overlay {
+                shape.strokeBorder(Phosphor.lit, lineWidth: 1.5)
+                    .shadow(color: Phosphor.lit.opacity(0.45), radius: 5)
+                    .opacity(selected ? 1 : 0)
+            }
+            .animation(.smooth(duration: 0.18), value: selected)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

@@ -331,7 +331,7 @@ struct DispatchConsole: View {
         .padding(.horizontal, 16)
         .environment(\.colorScheme, .dark)
         .onAppear { voice.barsOnScreen += 1 }
-        .onChange(of: store.selectedAgentID) { if agentID == nil, store.selectedAgentID != nil { focusToken += 1 } }
+        .onChange(of: store.selectedSlot) { if agentID == nil, store.selectedSlot != nil { focusToken += 1 } }
         .onDisappear { voice.barsOnScreen -= 1 }
     }
 
@@ -352,7 +352,7 @@ struct DispatchConsole: View {
                 LCDTextField(text: $text, state: $field,
                              font: NSFont(name: HardwareFont.name, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular),
                              onSubmit: submit,
-                             onCancel: { if agentID == nil { store.selectedAgentID = nil } },
+                             onCancel: { if agentID == nil { store.clearSelection() } },
                              onArrow: { dx, dy in agentID == nil && store.moveSelection(dx: dx, dy: dy) },
                              focusToken: focusToken)
                     .padding(.leading, 14)
@@ -447,12 +447,21 @@ struct DispatchConsole: View {
     /// Who the console talks to: the expanded agent, the card selected on the board, or Dispatch.
     private var target: UUID? { agentID ?? store.selectedAgentID }
 
+    /// An empty bay is selected on the board: Return adds an agent there.
+    private var addingInBay: Bool { agentID == nil && store.selectedEmptySlot != nil }
+
     private var placeholder: String {
+        if addingInBay { return "Return to add an agent here" }
         guard let agent = target.flatMap({ store.agent($0) }) else { return "Message Dispatch…" }
         return store.runtime(for: agent.id).status == .needsYou ? "Answer \(agent.name)…" : "Message \(agent.name)…"
     }
 
     private func submit() {
+        if addingInBay, let slot = store.selectedEmptySlot {
+            store.newAgentSlot = slot
+            store.newAgentRequested = true
+            return
+        }
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
         text = ""
