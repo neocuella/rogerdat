@@ -106,9 +106,23 @@ struct MainView: View {
             consumeRevealRequest()
         }
         .onChange(of: store.revealRequest) { consumeRevealRequest() }
+        // An agent in the sidebar and an expanded card are the same thing: selecting one opens the
+        // other, and going back to the board clears both.
         .onChange(of: selection) {
-            if case .agent(let id) = selection { store.visibleAgentID = id }
-            else { store.visibleAgentID = selection == .workspace || selection == nil ? store.expandedAgentID : nil }
+            if case .agent(let id) = selection {
+                if store.expandedAgentID != id { store.expandedAgentID = id }
+                store.visibleAgentID = id
+            } else {
+                if store.expandedAgentID != nil { store.expandedAgentID = nil }
+                store.visibleAgentID = nil
+            }
+        }
+        .onChange(of: store.expandedAgentID) {
+            if let id = store.expandedAgentID {
+                if selection != .agent(id) { selection = .agent(id) }
+            } else if case .agent = selection {
+                selection = .workspace
+            }
         }
     }
 
@@ -121,6 +135,7 @@ struct MainView: View {
     private func agentRow(_ agent: AgentConfig) -> some View {
         AgentRow(agent: agent)
             .tag(SidebarItem.agent(agent.id))
+            .help(agent.role.nonEmpty.map { "Focus: \($0)" } ?? "")
             .contextMenu {
                 if agent.isOnWorkspace {
                     Button("Take Off the Board") { store.setOnWorkspace(agent.id, false) }
@@ -136,34 +151,44 @@ struct MainView: View {
     private func consumeRevealRequest() {
         guard let id = store.revealRequest else { return }
         store.setOnWorkspace(id, true)
-        selection = .workspace
         store.expandedAgentID = id
+        selection = .agent(id)
         store.revealRequest = nil
     }
 
     @ViewBuilder
     private var detail: some View {
-        switch selection {
-        case .agent(let id) where store.agent(id) != nil:
-            AgentDetailView(agentID: id).id(id)
-        case .account(let id):
-            AccountsView(only: id).id(id)
-        case .project(let id):
-            ProjectsView(only: id).id(id)
-        case .accounts:
-            AccountsView()
-        case .projects:
-            ProjectsView()
-        case .dispatch:
-            DispatchSettingsView()
-        case .activity where !store.agents.isEmpty:
-            ActivityView(selection: $selection)
-        default:
+        // The board and an agent selected in the sidebar are one view (the agent shows expanded on
+        // it), kept as one branch so switching between them animates instead of rebuilding.
+        if showsBoard {
             if store.agents.isEmpty {
                 WelcomeView(selection: $selection, showNewAgent: $showNewAgent)
             } else {
                 WorkspaceView(showNewAgent: $showNewAgent)
             }
+        } else {
+            switch selection {
+            case .account(let id):
+                AccountsView(only: id).id(id)
+            case .project(let id):
+                ProjectsView(only: id).id(id)
+            case .accounts:
+                AccountsView()
+            case .projects:
+                ProjectsView()
+            case .dispatch:
+                DispatchSettingsView()
+            default:
+                ActivityView(selection: $selection)
+            }
+        }
+    }
+
+    private var showsBoard: Bool {
+        switch selection {
+        case nil, .workspace, .agent: true
+        case .activity: store.agents.isEmpty
+        default: false
         }
     }
 }

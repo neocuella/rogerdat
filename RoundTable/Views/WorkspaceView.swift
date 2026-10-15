@@ -23,7 +23,6 @@ struct WorkspaceView: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: store.expandedAgentID)
-        .onChange(of: store.expandedAgentID) { store.visibleAgentID = store.expandedAgentID }
     }
 
     private var openAgents: [AgentConfig] {

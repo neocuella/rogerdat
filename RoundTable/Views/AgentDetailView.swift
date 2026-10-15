@@ -17,23 +17,57 @@ struct AgentDetailView: View {
             let rt = store.runtime(for: agentID)
             transcript(agent, rt)
                 .safeAreaBar(edge: .top) { ContextBar(context: rt.context, tint: agent.color) }
-                .safeAreaBar(edge: .bottom) { FloatingBar(agentID: agentID) }
+                .safeAreaBar(edge: .bottom) {
+                    // Questions and permission requests above; the same console as the board, aimed at this agent.
+                    VStack(spacing: 0) {
+                        FloatingBar(agentID: agentID, cardsOnly: true)
+                        DispatchConsole(agentID: agentID)
+                    }
+                }
                 .scrollEdgeEffectStyle(.soft, for: .all)
                 .onAppear { rt.loadHistoryIfNeeded() }
-                .navigationTitle(agent.name)
-                .navigationSubtitle(metadata(agent))
-                .help("\(agent.preset.displayName) permissions\(agent.isolated ? ", isolated worktree" : "")")
+                .navigationTitle("")
                 .toolbar {
-                    if let onBack {
-                        ToolbarItem(placement: .navigation) {
-                            Button(action: onBack) { Label("Agent Board", systemImage: "rectangle.grid.2x2") }
-                                .keyboardShortcut(.cancelAction)
-                                .help("Back to the Agent Board (Esc)")
+                    // Laid out like a card's header: name and plan, then where it works and its limits.
+                    ToolbarItem(placement: .navigation) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1).fixedSize()
+                                AccountPill(accountID: agent.accountID, maxEmailWidth: 120)
+                            }
+                            HStack(spacing: 8) {
+                                if let project = store.project(agent.projectID) {
+                                    Label(project.name, systemImage: "folder").labelStyle(.titleAndIcon)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                UsageMeter(accountID: agent.accountID)
+                            }
                         }
+                        .padding(.leading, 6)
+                        .help("\(agent.preset.displayName) permissions\(agent.isolated ? ", isolated worktree" : "")")
                     }
-                    ToolbarItem(placement: .principal) { StatusChip(runtime: rt, tint: agent.color) }
+                    .sharedBackgroundVisibility(.hidden)
+
+                    // Status the way the card shows it: words only when there's something to read, then timer and LED.
+                    ToolbarItem(placement: .primaryAction) {
+                        HStack(spacing: 8) {
+                            if rt.status != .working && rt.status != .idle {
+                                Text(rt.statusNote.nonEmpty ?? rt.status.label)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(rt.status.color)
+                                    .lineLimit(1)
+                            } else {
+                                LCDTimer(since: rt.turnStartedAt, on: rt.status == .working)
+                            }
+                            StatusLED(status: rt.status)
+                        }
+                        .padding(.horizontal, 4)
+                        .help(rt.status == .working ? (rt.currentStep.nonEmpty ?? "Working") : rt.status.label)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+
                     if !rt.changedFiles.isEmpty {
-                        ToolbarItem {
+                        ToolbarItem(placement: .primaryAction) {
                             Button { showFiles.toggle() } label: {
                                 Label("\(rt.changedFiles.count) changed", systemImage: "doc.badge.ellipsis")
                                     .labelStyle(.titleAndIcon)
@@ -41,26 +75,19 @@ struct AgentDetailView: View {
                             .popover(isPresented: $showFiles, arrowEdge: .bottom) { changedFiles(rt) }
                         }
                     }
-                    ToolbarSpacer(.fixed)
-                    ToolbarItem {
+                    ToolbarItemGroup(placement: .primaryAction) {
                         Button("Edit", systemImage: "slider.horizontal.3") { store.editingAgentID = agentID }
                             .help("Edit \(agent.name)")
-                    }
-                    ToolbarItem {
                         Button("Open in Terminal", systemImage: "terminal") { rt.openInTerminal() }
                             .help("Stop here and continue this same thread in the real CLI")
+                        if let onBack {
+                            Button(action: onBack) { Label("Agent Board", systemImage: "rectangle.grid.2x2") }
+                                .keyboardShortcut(.cancelAction)
+                                .help("Back to the Agent Board (Esc)")
+                        }
                     }
                 }
         }
-    }
-
-    private func metadata(_ agent: AgentConfig) -> String {
-        var parts: [String] = []
-        if let account = store.account(agent.accountID) {
-            parts.append("\(account.provider.displayName) · \(account.label)")
-        }
-        if let project = store.project(agent.projectID) { parts.append(project.name) }
-        return parts.joined(separator: "  ·  ")
     }
 
     private func transcript(_ agent: AgentConfig, _ rt: AgentRuntime) -> some View {

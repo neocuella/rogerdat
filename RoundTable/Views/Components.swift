@@ -95,36 +95,6 @@ struct FadingText: View {
     }
 }
 
-// MARK: Status chip
-
-/// Small tinted glass capsule: "Working · 2:14", "Needs you", "Done".
-struct StatusChip: View {
-    var runtime: AgentRuntime
-    /// The agent's color, used while working (matching its spinning ring).
-    var tint: Color
-
-    var body: some View {
-        let dot = runtime.status == .working ? tint : runtime.status.color
-        HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 6, height: 6)
-            Text(label).lineLimit(1).truncationMode(.tail).frame(maxWidth: 200, alignment: .leading)
-            if runtime.status == .working { ElapsedText(since: runtime.turnStartedAt) }
-        }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .glassEffect(.regular.tint(runtime.status.needsAttention ? runtime.status.color.opacity(0.18) : .clear), in: .capsule)
-    }
-
-    private var label: String {
-        switch runtime.status {
-        case .working: runtime.currentStep.nonEmpty ?? "Working"
-        case .idle: "Idle"
-        default: runtime.statusNote.nonEmpty ?? runtime.status.label
-        }
-    }
-}
-
 struct ElapsedText: View {
     var since: Date?
 
@@ -177,7 +147,8 @@ struct AgentRow: View {
     private func subtitle(_ rt: AgentRuntime) -> String {
         switch rt.status {
         case .working: rt.currentStep
-        case .idle: agent.role.nonEmpty ?? "Idle"
+        // What the thread is about, as the CLI named it; the focus until it has a name.
+        case .idle: agent.threadTitle.nonEmpty ?? agent.role.nonEmpty ?? "New thread"
         default: rt.statusNote.nonEmpty ?? rt.status.label
         }
     }

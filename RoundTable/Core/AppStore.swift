@@ -60,6 +60,7 @@ final class AppStore {
         }
         Task { await refreshAllAuth() }
         Task { await tools.refresh() }
+        Task { for agent in agents where agent.sessionID != nil { await refreshThreadTitle(agent.id) } }
         #if DEBUG
         if ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO"] != nil { applyDemoStatuses() }
         #endif
@@ -110,6 +111,7 @@ final class AppStore {
         case .idle, .working, .interrupted: break
         }
         onAgentTurnEnded?(id)
+        Task { await refreshThreadTitle(id) }
         if NSApp.isActive && visibleAgentID == id { return }
         notifier.post(agent: agent, status: rt.status, note: rt.statusNote, message: rt.lastAgentMessage)
     }
@@ -279,6 +281,18 @@ final class AppStore {
         }
         agents.append(agent)
         save()
+    }
+
+    /// Picks up the thread's name from the CLI's own records (Claude's title or summary, Codex's thread
+    /// name), so a new thread gets one once the CLI names it and renames show up.
+    func refreshThreadTitle(_ id: UUID) async {
+        guard let agent = agent(id), let sessionID = agent.sessionID,
+              let account = account(agent.accountID), let project = project(agent.projectID) else { return }
+        let title = await Task.detached {
+            SessionDiscovery.threads(for: account, projectPath: project.path).first { $0.id == sessionID }?.title
+        }.value
+        guard let title, title != "Untitled thread", title != self.agent(id)?.threadTitle else { return }
+        updateAgent(id) { $0.threadTitle = title }
     }
 
     func updateAgent(_ id: UUID, _ change: (inout AgentConfig) -> Void) {

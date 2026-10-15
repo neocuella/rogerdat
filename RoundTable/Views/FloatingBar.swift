@@ -8,6 +8,8 @@ struct FloatingBar: View {
     @Environment(AppStore.self) private var store
     @Environment(VoiceController.self) private var voice
     var agentID: UUID?
+    /// Only the question and permission cards, for above the board console (which is the input).
+    var cardsOnly = false
 
     @State private var text = ""
     @State private var feedback = ""
@@ -38,21 +40,23 @@ struct FloatingBar: View {
                         .glassEffectID("card", in: glass)
                 }
 
-                capsule(agent, rt)
-                    .glassEffectID("bar", in: glass)
+                if !cardsOnly {
+                    capsule(agent, rt)
+                        .glassEffectID("bar", in: glass)
+                }
             }
         }
         .frame(maxWidth: 680)
         .padding(.horizontal, 20)
-        .padding(.bottom, 16)
+        .padding(.bottom, cardsOnly ? 8 : 16)
         .animation(.smooth(duration: 0.35), value: rt?.status)
         .animation(.smooth(duration: 0.35), value: rt?.pendingDenials.count)
         .animation(.smooth(duration: 0.35), value: feedback)
         .onAppear {
-            voice.barsOnScreen += 1
+            if !cardsOnly { voice.barsOnScreen += 1 }
             if rt?.status == .needsYou { focused = true }
         }
-        .onDisappear { voice.barsOnScreen -= 1 }
+        .onDisappear { if !cardsOnly { voice.barsOnScreen -= 1 } }
         .onChange(of: rt?.status) { if rt?.status == .needsYou { focused = true } }
     }
 

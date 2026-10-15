@@ -277,10 +277,12 @@ struct PushToTalkButton: View {
 // MARK: Console
 
 /// The Agent Board's bottom: a rubber console with a speaker grille, a backlit LCD for typing to
-/// Dispatch (and showing what it hears and says), and the push-to-talk button.
+/// Dispatch (and showing what it hears and says), and the push-to-talk button. With `agentID`
+/// (an expanded card), typing goes to that agent instead; the talk button is always Dispatch.
 struct DispatchConsole: View {
     @Environment(AppStore.self) private var store
     @Environment(VoiceController.self) private var voice
+    var agentID: UUID? = nil
     @State private var text = ""
     @State private var feedback = ""
     /// Debug: ROUNDTABLE_DEMO_HOVER=1 starts with the talk button hovered, for screenshots.
@@ -344,8 +346,7 @@ struct DispatchConsole: View {
                     .foregroundStyle(Phosphor.dim)
                     .help("Hold this button, or hold the Right Option key")
                 } else {
-                    TextField("", text: $text, prompt: Text("Rick: look for…   or   Rick and Ana: check…")
-                        .foregroundStyle(Phosphor.dim))
+                    TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Phosphor.dim))
                         .textFieldStyle(.plain)
                         .focused($focused)
                         .onSubmit(submit)
@@ -377,11 +378,20 @@ struct DispatchConsole: View {
         .animation(.smooth(duration: 0.2), value: lit)
     }
 
+    private var placeholder: String {
+        guard let agent = agentID.flatMap({ store.agent($0) }) else { return "Rick: look for…   or   Rick and Ana: check…" }
+        return store.runtime(for: agent.id).status == .needsYou ? "Answer \(agent.name)…" : "Message \(agent.name)…"
+    }
+
     private func submit() {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
-        feedback = store.dispatch(message)
         text = ""
+        if let agentID {
+            store.runtime(for: agentID).send(message)
+            return
+        }
+        feedback = store.dispatch(message)
         Task {
             try? await Task.sleep(for: .seconds(4))
             feedback = ""
