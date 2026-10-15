@@ -293,6 +293,8 @@ struct DispatchConsole: View {
     private var focused: Bool { field.focused }
     /// The tube's turn-on sweep, 0 to 1.
     @State private var power: Double = 1
+    /// Bumped when a card is selected, so the cursor lands in the console ready to type.
+    @State private var focusToken = 0
 
     private var voiceMode: Bool { voice.overlayVisible && voice.inApp }
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -329,6 +331,7 @@ struct DispatchConsole: View {
         .padding(.horizontal, 16)
         .environment(\.colorScheme, .dark)
         .onAppear { voice.barsOnScreen += 1 }
+        .onChange(of: store.selectedAgentID) { if agentID == nil, store.selectedAgentID != nil { focusToken += 1 } }
         .onDisappear { voice.barsOnScreen -= 1 }
     }
 
@@ -348,7 +351,10 @@ struct DispatchConsole: View {
             if !voiceMode && feedback.isEmpty {
                 LCDTextField(text: $text, state: $field,
                              font: NSFont(name: HardwareFont.name, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular),
-                             onSubmit: submit)
+                             onSubmit: submit,
+                             onCancel: { if agentID == nil { store.selectedAgentID = nil } },
+                             onArrow: { dx, dy in agentID == nil && store.moveSelection(dx: dx, dy: dy) },
+                             focusToken: focusToken)
                     .padding(.leading, 14)
                     .padding(.trailing, 14 + 12)   // room for the block cursor at the end
             }
@@ -438,8 +444,11 @@ struct DispatchConsole: View {
         .clipped()
     }
 
+    /// Who the console talks to: the expanded agent, the card selected on the board, or Dispatch.
+    private var target: UUID? { agentID ?? store.selectedAgentID }
+
     private var placeholder: String {
-        guard let agent = agentID.flatMap({ store.agent($0) }) else { return "Rick: look for…   or   Rick and Ana: check…" }
+        guard let agent = target.flatMap({ store.agent($0) }) else { return "Message Dispatch…" }
         return store.runtime(for: agent.id).status == .needsYou ? "Answer \(agent.name)…" : "Message \(agent.name)…"
     }
 
@@ -447,8 +456,8 @@ struct DispatchConsole: View {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
         text = ""
-        if let agentID {
-            store.runtime(for: agentID).send(message)
+        if let target {
+            store.runtime(for: target).send(message)
             return
         }
         feedback = store.dispatch(message)

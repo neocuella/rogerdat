@@ -70,6 +70,9 @@ nonisolated struct AgentConfig: Codable, Identifiable, Hashable, Sendable {
     var savedState: SavedAgentState?
     /// Whether the agent has a card on the workspace grid. Optional so older saved state decodes.
     var onWorkspace: Bool?
+    /// Its place on the board while open: slots 0-5 are page one, left to right, top to bottom.
+    /// Kept until the card closes, so cards don't move when others open or close.
+    var boardSlot: Int?
     /// Threads this agent used on earlier subscriptions before it was moved, oldest first.
     var previousThreads: [PreviousThread]?
 

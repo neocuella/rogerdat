@@ -280,6 +280,7 @@ final class AppStore {
             agent.colorIndex = (0..<AgentPalette.count).first { !used.contains($0) } ?? agents.count % AgentPalette.count
         }
         agents.append(agent)
+        assignBoardSlots()
         save()
     }
 
@@ -302,10 +303,77 @@ final class AppStore {
     }
 
     /// Opens or closes an agent's card on the workspace. Closing only hides it; a running task continues.
-    func setOnWorkspace(_ id: UUID, _ open: Bool) {
+    /// Opens a card in the first free slot (or `slot`, if given and free), or closes it and frees its slot.
+    func setOnWorkspace(_ id: UUID, _ open: Bool, slot: Int? = nil) {
         guard agent(id)?.isOnWorkspace != open else { return }
-        updateAgent(id) { $0.onWorkspace = open }
+        updateAgent(id) {
+            $0.onWorkspace = open
+            $0.boardSlot = open ? slot.flatMap { s in agents.contains { $0.boardSlot == s && $0.isOnWorkspace } ? nil : s } : nil
+        }
+        assignBoardSlots()
         if !open && expandedAgentID == id { expandedAgentID = nil }
+        if !open && selectedAgentID == id { selectedAgentID = nil }
+    }
+
+    /// The card the console is tuned to on the board: typing and talking go to this agent instead of Dispatch.
+    var selectedAgentID: UUID?
+
+    /// The board's current grid (set by the board), for moving the selection with the arrow keys.
+    @ObservationIgnored var boardLayout = (columns: 3, perPage: 6, page: 0)
+
+    /// Moves the selected card one step on the board, skipping empty bays; with none selected, picks the
+    /// first card on the page. Returns false when nothing moved.
+    @discardableResult
+    func moveSelection(dx: Int, dy: Int) -> Bool {
+        let (cols, perPage, page) = boardLayout
+        let open = agents.filter(\.isOnWorkspace)
+        let first = page * perPage
+        let bySlot = Dictionary(open.compactMap { a in a.boardSlot.map { ($0, a.id) } }, uniquingKeysWith: { a, _ in a })
+        guard let current = selectedAgentID.flatMap({ id in open.first { $0.id == id }?.boardSlot }),
+              (first..<first + perPage).contains(current) else {
+            guard let start = (first..<first + perPage).first(where: { bySlot[$0] != nil }) else { return false }
+            selectedAgentID = bySlot[start]
+            return true
+        }
+        var col = (current - first) % cols, row = (current - first) / cols
+        let rows = perPage / cols
+        while true {
+            col += dx; row += dy
+            guard (0..<cols).contains(col), (0..<rows).contains(row) else { return false }
+            if let id = bySlot[first + row * cols + col] { selectedAgentID = id; return true }
+        }
+    }
+
+    /// Set by an empty bay that asked for a new agent: the slot the new agent should take.
+    @ObservationIgnored var newAgentSlot: Int?
+
+    /// Moves an open card into `slot` if that slot is free.
+    func place(_ id: UUID, inSlot slot: Int) {
+        guard agent(id)?.isOnWorkspace == true,
+              !agents.contains(where: { $0.isOnWorkspace && $0.boardSlot == slot && $0.id != id }) else { return }
+        updateAgent(id) { $0.boardSlot = slot }
+    }
+
+    /// Gives every open card without a slot the first free one, in board order, and clears closed cards' slots.
+    func assignBoardSlots() {
+        var taken = Set<Int>()
+        var changed = false
+        // Each slot keeps its first owner; a duplicate (or a closed card's leftover) is cleared.
+        for i in agents.indices where agents[i].isOnWorkspace {
+            guard let slot = agents[i].boardSlot else { continue }
+            if taken.contains(slot) { agents[i].boardSlot = nil; changed = true } else { taken.insert(slot) }
+        }
+        for i in agents.indices {
+            if !agents[i].isOnWorkspace {
+                if agents[i].boardSlot != nil { agents[i].boardSlot = nil; changed = true }
+            } else if agents[i].boardSlot == nil {
+                let free = (0...).first { !taken.contains($0) }!
+                agents[i].boardSlot = free
+                taken.insert(free)
+                changed = true
+            }
+        }
+        if changed { save() }
     }
 
     func deleteAgent(_ id: UUID) {
@@ -313,6 +381,7 @@ final class AppStore {
         runtimes[id] = nil
         activity.removeAll { $0.agentID == id }
         if expandedAgentID == id { expandedAgentID = nil }
+        if selectedAgentID == id { selectedAgentID = nil }
         ActivityLog.remove(agentID: id)
         agents.removeAll { $0.id == id }
         save()
@@ -364,6 +433,8 @@ final class AppStore {
         projects = state.projects
         agents = state.agents
         dispatchSettings = state.dispatch ?? DispatchSettings()
+        // Cards already open before slots existed take theirs in their current order.
+        assignBoardSlots()
     }
 
     func updateDispatch(_ change: (inout DispatchSettings) -> Void) {

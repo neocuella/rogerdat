@@ -72,11 +72,16 @@ struct MainView: View {
             if let id = store.movingAgentID { MoveAgentSheet(agentID: id) }
         }
         .sheet(item: $newAgentRequest) { request in
-            NewAgentSheet(onCreate: { _ in selection = .workspace }, preselectedProject: request.project)
+            NewAgentSheet(onCreate: { id in
+                selection = .workspace
+                // Made from an empty bay: it goes in that bay.
+                if let slot = request.slot { store.place(id, inSlot: slot) }
+            }, preselectedProject: request.project)
         }
         .onChange(of: showNewAgent) {
             if showNewAgent {
-                newAgentRequest = NewAgentRequest(project: nil)
+                newAgentRequest = NewAgentRequest(project: nil, slot: store.newAgentSlot)
+                store.newAgentSlot = nil
                 showNewAgent = false
             }
         }
@@ -347,4 +352,6 @@ struct NewAgentRequest: Identifiable {
     let id = UUID()
     var project: UUID?
     var account: UUID? = nil
+    /// The board slot it should take (asked from an empty bay).
+    var slot: Int? = nil
 }

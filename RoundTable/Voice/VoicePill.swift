@@ -6,10 +6,12 @@ import SwiftUI
 final class VoicePillPanel {
     private var panel: NSPanel?
     private let controller: VoiceController
+    private let store: AppStore
     private static let size = NSSize(width: 460, height: 90)
 
-    init(controller: VoiceController) {
+    init(controller: VoiceController, store: AppStore) {
         self.controller = controller
+        self.store = store
     }
 
     func present() {
@@ -22,7 +24,7 @@ final class VoicePillPanel {
             panel.level = .statusBar
             panel.ignoresMouseEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            panel.contentView = NSHostingView(rootView: VoicePillView().environment(controller))
+            panel.contentView = NSHostingView(rootView: VoicePillView().environment(controller).environment(store))
             self.panel = panel
         }
         guard let panel else { return }
@@ -78,6 +80,7 @@ struct VoicePillView: View {
 /// Chief's words (newest kept in view) or Dispatch's reply.
 struct VoiceLine: View {
     @Environment(VoiceController.self) private var voice
+    @Environment(AppStore.self) private var store
     /// Text and bar colors; the board's LCD passes its phosphor greens.
     var primary: Color = .primary
     var secondary: Color = .secondary
@@ -127,7 +130,9 @@ struct VoiceLine: View {
     }
 
     private var placeholder: String {
-        voice.phase == .thinking ? "Dispatch is thinking…" : "Listening…"
+        if voice.phase == .thinking { return voice.directAgentID == nil ? "Dispatch is thinking…" : "Sending…" }
+        if let id = voice.directAgentID, let name = store.agent(id)?.name { return "Talking to \(name)…" }
+        return "Listening…"
     }
 }
 

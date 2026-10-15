@@ -22,6 +22,12 @@ struct LCDTextField: NSViewRepresentable {
     @Binding var state: LCDFieldState
     var font: NSFont
     var onSubmit: () -> Void
+    /// Esc while typing (the board uses it to go back to Dispatch).
+    var onCancel: () -> Void = {}
+    /// Arrow keys while the field is empty (the board moves between cards); return true if handled.
+    var onArrow: (_ dx: Int, _ dy: Int) -> Bool = { _, _ in false }
+    /// Bumping it puts the cursor in the field.
+    var focusToken = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -60,6 +66,10 @@ struct LCDTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
+        if focusToken != context.coordinator.focusToken {
+            context.coordinator.focusToken = focusToken
+            DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+        }
         if field.stringValue != text {
             field.stringValue = text
             context.coordinator.report()
@@ -69,6 +79,7 @@ struct LCDTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: LCDTextField
         weak var field: NSTextField?
+        var focusToken = 0
         private var observing = false
 
         init(_ parent: LCDTextField) { self.parent = parent }
@@ -93,8 +104,15 @@ struct LCDTextField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
-            parent.onSubmit()
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)): parent.onSubmit()
+            case #selector(NSResponder.cancelOperation(_:)): parent.onCancel()
+            case #selector(NSResponder.moveUp(_:)) where textView.string.isEmpty: _ = parent.onArrow(0, -1)
+            case #selector(NSResponder.moveDown(_:)) where textView.string.isEmpty: _ = parent.onArrow(0, 1)
+            case #selector(NSResponder.moveLeft(_:)) where textView.string.isEmpty: _ = parent.onArrow(-1, 0)
+            case #selector(NSResponder.moveRight(_:)) where textView.string.isEmpty: _ = parent.onArrow(1, 0)
+            default: return false
+            }
             return true
         }
 

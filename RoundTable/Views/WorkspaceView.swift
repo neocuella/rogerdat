@@ -1,14 +1,13 @@
 import SwiftUI
 
 /// The main paradigm: every open agent gets a live, terminal-style card, so several subscriptions
-/// can be watched at once. The grid divides the space by how many cards are open (1, 2, 3, 2x2,
-/// 3x2, 3x3), never below a readable size; extra cards go to further pages.
+/// can be watched at once. The board is a fixed rack of six slots (3x2; 2x2 in a small window): a card
+/// keeps its slot while open, empty slots wait as bays, and more cards go to further pages.
 struct WorkspaceView: View {
     @Environment(AppStore.self) private var store
     @Binding var showNewAgent: Bool
     @State private var page = 0
 
-    private static let maxPerPage = 9
     private static let minCardSize = CGSize(width: 320, height: 190)
 
     var body: some View {
@@ -39,29 +38,35 @@ struct WorkspaceView: View {
         GeometryReader { geo in
             let spacing: CGFloat = 12
             let area = CGSize(width: geo.size.width - 32, height: geo.size.height - 24)
-            let maxCols = max(1, Int((area.width + spacing) / (Self.minCardSize.width + spacing)))
-            let maxRows = max(1, Int((area.height + spacing) / (Self.minCardSize.height + spacing)))
-            let capacity = min(Self.maxPerPage, maxCols * maxRows)
-            let agents = openAgents
-            let pages = max(1, Int(ceil(Double(agents.count) / Double(capacity))))
+            let fitsCols = max(1, Int((area.width + spacing) / (Self.minCardSize.width + spacing)))
+            let fitsRows = max(1, Int((area.height + spacing) / (Self.minCardSize.height + spacing)))
+            // Six slots, 3x2; a small window keeps what fits (2x2, 2x1, …).
+            let cols = min(3, fitsCols), rows = min(2, fitsRows)
+            let perPage = cols * rows
+            let open = openAgents
+            let lastSlot = open.compactMap(\.boardSlot).max() ?? 0
+            let pages = max(1, lastSlot / perPage + 1)
             let current = min(page, pages - 1)
-            let slice = Array(agents.dropFirst(current * capacity).prefix(capacity))
-            let cols = min(maxCols, Self.columns(for: slice.count))
-            let rows = slice.isEmpty ? 0 : Int(ceil(Double(slice.count) / Double(cols)))
+            let _ = { store.boardLayout = (cols, perPage, current) }()
 
             VStack(spacing: spacing) {
-                if slice.isEmpty {
-                    emptyState
-                } else {
-                    ForEach(0..<rows, id: \.self) { row in
-                        HStack(spacing: spacing) {
-                            ForEach(slice.dropFirst(row * cols).prefix(cols)) { agent in
-                                AgentCard(agent: agent)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ForEach(0..<rows, id: \.self) { row in
+                    HStack(spacing: spacing) {
+                        ForEach(0..<cols, id: \.self) { col in
+                            let slot = current * perPage + row * cols + col
+                            Group {
+                                if let agent = open.first(where: { $0.boardSlot == slot }) {
+                                    AgentCard(agent: agent)
+                                        .transition(.scale(scale: 0.97).combined(with: .opacity))
+                                } else {
+                                    EmptyBay(slot: slot, available: closedAgents, newAgent: {
+                                        store.newAgentSlot = slot
+                                        showNewAgent = true
+                                    })
+                                        .transition(.opacity)
+                                }
                             }
-                            // Keep the last row's cards the same width as the others.
-                            let missing = cols - slice.dropFirst(row * cols).prefix(cols).count
-                            ForEach(0..<missing, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
                 }
@@ -69,7 +74,10 @@ struct WorkspaceView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 12)
-            .animation(.smooth(duration: 0.3), value: slice.map(\.id))
+            // Clicking the board around the cards tunes the console back to Dispatch.
+            .background { Color.clear.contentShape(.rect).onTapGesture { store.selectedAgentID = nil } }
+            .background { slotShortcuts(page: current, perPage: perPage, open: open) }
+            .animation(.smooth(duration: 0.3), value: open.map(\.boardSlot))
             .toolbar { toolbar(pages: pages, current: current) }
             .onChange(of: pages) { if page >= pages { page = pages - 1 } }
         }
@@ -88,15 +96,23 @@ struct WorkspaceView: View {
         .navigationTitle("")
     }
 
-    /// Columns for n cards: 1, 2, 3, 2x2, 3x2, 3x3.
-    static func columns(for count: Int) -> Int {
-        switch count {
-        case 0, 1: 1
-        case 2: 2
-        case 3: 3
-        case 4: 2
-        default: 3
+    /// ⌘1–⌘6 tune the console to the card in that slot of the page; Esc back to Dispatch.
+    private func slotShortcuts(page: Int, perPage: Int, open: [AgentConfig]) -> some View {
+        ZStack {
+            ForEach(0..<perPage, id: \.self) { i in
+                Button("") {
+                    if let agent = open.first(where: { $0.boardSlot == page * perPage + i }) {
+                        store.selectedAgentID = agent.id
+                    }
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+            }
+            Button("") { store.selectedAgentID = nil }
+                .keyboardShortcut(.cancelAction)
+                .disabled(store.selectedAgentID == nil)
         }
+        .opacity(0)
+        .allowsHitTesting(false)
     }
 
     @ToolbarContentBuilder
@@ -113,18 +129,6 @@ struct WorkspaceView: View {
             }
         }
     }
-
-    private var emptyState: some View {
-        ContentUnavailableView {
-            Label("No cards open", systemImage: "rectangle.grid.2x2")
-        } description: {
-            Text(closedAgents.isEmpty ? "Create an agent to see it work here."
-                                      : "Pick an agent from the top, or give one a task in the bar below, like \"Rick: check the API tests\".")
-        } actions: {
-            if closedAgents.isEmpty { Button("New Agent") { showNewAgent = true } }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 }
 
 // MARK: Card
@@ -135,9 +139,7 @@ struct AgentCard: View {
     @Environment(AppStore.self) private var store
     @Environment(VoiceController.self) private var voice
     var agent: AgentConfig
-    @State private var draft = ""
     @State private var hovering = false
-
     private static let tailLength = 60
 
     var body: some View {
@@ -153,17 +155,23 @@ struct AgentCard: View {
             footer(rt)
         }
         .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .strokeBorder(hovering ? agent.color.opacity(0.5) : Color.secondary.opacity(0.18)))
-        // Named to Dispatch: a ring in the agent's color.
+        // Phosphor green, the board's one accent: faint on hover, a lit ring when the console is tuned to
+        // this card or Dispatch is talking about it.
         .overlay {
+            let ring = selected || voice.names(agent.id)
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(agent.color, lineWidth: 2)
-                .opacity(voice.names(agent.id) ? 1 : 0)
-                .animation(.smooth(duration: 0.25), value: voice.names(agent.id))
+                .strokeBorder(ring ? Phosphor.lit : (hovering ? Phosphor.lit.opacity(0.35) : Color.secondary.opacity(0.18)),
+                              lineWidth: ring ? 1.5 : 1)
+                .shadow(color: ring ? Phosphor.lit.opacity(0.45) : .clear, radius: 5)
         }
+        .animation(.smooth(duration: 0.18), value: selected)
+        .animation(.smooth(duration: 0.15), value: hovering)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: hovering)
+        // Click to tune the console to this agent; again to go back to Dispatch. Double-click expands.
+        .contentShape(.rect)
+        .simultaneousGesture(TapGesture().onEnded {
+            store.selectedAgentID = selected ? nil : agent.id
+        })
         .onAppear { rt.loadHistoryIfNeeded() }
         .contextMenu { menuItems(rt) }
     }
@@ -172,22 +180,33 @@ struct AgentCard: View {
 
     private func header(_ rt: AgentRuntime) -> some View {
         HStack(spacing: 8) {
-            // One row: who, on which plan, and how much room it has left. Narrow cards drop the plan pill first.
+            // One row: who, on which plan, how much room it has left, and any words for the Chief.
+            // Narrower cards drop the plan pill first, then move the gauges under the name.
             let gauges = AgentGauges(accountID: agent.accountID, context: rt.context,
                                      since: rt.turnStartedAt, working: rt.status == .working)
             let name = Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1).fixedSize()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { name; AccountPill(accountID: agent.accountID); gauges }
-                HStack(spacing: 8) { name; gauges }
-                name
+            let pill = AccountPill(accountID: agent.accountID)
+            let words = Group {
+                if rt.status != .working && rt.status != .idle {
+                    Text(statusText(rt))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(rt.status.color)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
-            Spacer(minLength: 6)
-            // Words only when the Chief has something to read; the LED says the rest.
-            if rt.status != .working && rt.status != .idle {
-                Text(statusText(rt))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(rt.status.color)
-                    .lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { name; pill; gauges; Spacer(minLength: 6); words }
+                HStack(spacing: 8) { name; gauges; Spacer(minLength: 6); words }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) { name; pill; Spacer(minLength: 6); words }
+                    gauges
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) { name; Spacer(minLength: 6); words }
+                    gauges
+                }
+                HStack(spacing: 8) { name; Spacer(minLength: 6); words }
             }
             StatusLED(status: rt.status)
             Menu { menuItems(rt) } label: { Image(systemName: "ellipsis") }
@@ -296,23 +315,9 @@ struct AgentCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        HStack(spacing: 6) {
-            Text("›").font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(agent.color)
-            TextField(rt.status == .needsYou ? "Answer \(agent.name)…" : "Message \(agent.name)…", text: $draft)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12, design: .monospaced))
-                .onSubmit {
-                    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty else { return }
-                    rt.send(text)
-                    draft = ""
-                }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.secondary.opacity(0.06))
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
     }
+
+    private var selected: Bool { store.selectedAgentID == agent.id }
 }
 
 /// One compact line in a card's tail.
@@ -401,4 +406,93 @@ private struct Bench: View {
         parts.append("Click to put on the board")
         return parts.joined(separator: "\n")
     }
+}
+
+// MARK: Empty bay
+
+/// An empty slot on the board: a recessed bay with a faint grille, waiting for a card. Click it to pick
+/// which agent goes there.
+private struct EmptyBay: View {
+    var slot: Int
+    var available: [AgentConfig]
+    var newAgent: () -> Void
+    @State private var hovering = false
+    @State private var picking = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14)
+        // With nobody to pick, it goes straight to New Agent; otherwise it lists who can go here.
+        Button { if available.isEmpty { newAgent() } else { picking = true } } label: {
+            ZStack {
+                shape.fill(Color.black.opacity(0.16))
+                GrilleTexture(spacing: 7, dot: 1.8).opacity(hovering ? 0.5 : 0.3).clipShape(shape)
+                VStack(spacing: 6) {
+                    Image(systemName: "plus").font(.system(size: 15, weight: .medium))
+                    Text(available.isEmpty ? "NEW AGENT" : "OPEN AN AGENT").font(.lcd(11))
+                }
+                .foregroundStyle(hovering ? Phosphor.lit.opacity(0.8) : Phosphor.dim.opacity(0.7))
+                .shadow(color: hovering ? Phosphor.lit.opacity(0.4) : .clear, radius: 3)
+            }
+            .overlay(shape.strokeBorder(Color.secondary.opacity(hovering ? 0.3 : 0.16),
+                                        style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.smooth(duration: 0.15), value: hovering)
+        .help(available.isEmpty ? "Create an agent" : "Put an agent in this slot")
+        .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
+    }
+
+    private var picker: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(available) { agent in
+                PickRow(agent: agent) { picking = false }
+                    .environment(\.boardSlot, slot)
+            }
+            if !available.isEmpty { Divider().padding(.vertical, 4) }
+            Button { picking = false; newAgent() } label: {
+                Label("New Agent…", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .padding(8)
+        .frame(width: 280)
+    }
+}
+
+/// One agent in an empty bay's picker; choosing it opens its card in that bay.
+private struct PickRow: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.boardSlot) private var slot
+    var agent: AgentConfig
+    var done: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let rt = store.runtime(for: agent.id)
+        Button {
+            store.setOnWorkspace(agent.id, true, slot: slot)
+            done()
+        } label: {
+            HStack(spacing: 8) {
+                StatusDot(status: rt.status, tint: agent.color)
+                Text(agent.name).fontWeight(.medium).fontDesign(.rounded)
+                AccountPill(accountID: agent.accountID, maxEmailWidth: 60)
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(hovering ? Color.secondary.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var boardSlot: Int? = nil
 }

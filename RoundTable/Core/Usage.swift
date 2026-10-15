@@ -41,9 +41,11 @@ nonisolated enum UsageParser {
             return UsageWindow(percent: value <= 1 ? value * 100 : value,
                                resetsAt: (raw["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
         }
+        // The full list of windows is the whole picture: a plan without a weekly limit leaves seven_day out,
+        // so a weekly value saved earlier is cleared and its battery isn't shown.
         if let windows = info["unifiedWindows"] as? [String: Any] {
-            if let w = window(windows["five_hour"] as? [String: Any]) { usage.fiveHour = w }
-            if let w = window(windows["seven_day"] as? [String: Any]) { usage.week = w }
+            usage.fiveHour = window(windows["five_hour"] as? [String: Any])
+            usage.week = window(windows["seven_day"] as? [String: Any])
         }
         if let w = window(info) {
             switch info["rateLimitType"] as? String {

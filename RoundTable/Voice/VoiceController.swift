@@ -20,6 +20,9 @@ final class VoiceController {
     var inApp = false
     /// Bottom bars currently on screen in the main window (they report in and out).
     var barsOnScreen = 0
+    /// While talking: the agent the Chief is talking to directly (the card selected on the board, or the
+    /// expanded agent). nil means Dispatch. Decided when the key goes down.
+    var directAgentID: UUID?
     var hasAccessibility = HotkeyMonitor.hasAccessibility
     var brainState: BrainProcess.State = .idle
 
@@ -30,7 +33,7 @@ final class VoiceController {
     /// Debug switches to isolate startup components (ROUNDTABLE_OFF=hotkey,audio,model).
     static let off = Set((ProcessInfo.processInfo.environment["ROUNDTABLE_OFF"] ?? "").split(separator: ",").map(String.init))
     @ObservationIgnored private lazy var dispatcher = Dispatcher(store: store)
-    @ObservationIgnored private lazy var pill = VoicePillPanel(controller: self)
+    @ObservationIgnored private lazy var pill = VoicePillPanel(controller: self, store: store)
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     /// Agents whose finished turn Dispatch still has to announce (spoken one at a time, never over the Chief).
     @ObservationIgnored private var announceQueue: [UUID] = []
@@ -110,7 +113,18 @@ final class VoiceController {
                     let start = Date()
                     do {
                         let text = try await SpeechListener.transcribeFile(URL(fileURLWithPath: String(file)), hints: hints)
-                        let outcome = await dispatcher.handle(text)
+                        if let id = directAgentID, let agent = store.agent(id) {
+                store.runtime(for: id).send(text)
+                highlighted = [id]
+                action = ""
+                reply = "Copy. Sent to \(agent.name)."
+                phase = .replying
+                applyVoiceSettings()
+                await voice.speak(reply)
+                scheduleHide(after: 1.2)
+                return
+            }
+            let outcome = await dispatcher.handle(text)
                         print("STT \(file): \(text) [\(String(format: "%.1f", Date().timeIntervalSince(start)))s]\n  → \(outcome.action)\n  ← \(outcome.reply)")
                     } catch { print("STT \(file) failed: \(error)") }
                 }
@@ -197,6 +211,8 @@ final class VoiceController {
         voice.stop()
         voice.keyUp()
         hideTask?.cancel()
+        // Tuned to an agent in the app: the words go straight to it, not through Dispatch.
+        directAgentID = Self.appInFront ? (store.expandedAgentID ?? store.selectedAgentID) : nil
         heard = ""
         reply = ""
         action = ""

@@ -13,6 +13,8 @@ extension AppStore {
             (.idle, "", ""),
             (.rateLimited, "", "Hit the usage limit"),
         ]
+        // Debug: ROUNDTABLE_DEMO_SELECT=<name> starts with that card selected.
+        if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_SELECT"] { selectedAgentID = agent(named: name)?.id }
         // Sample limits (in memory only), so the usage gauges have something to show.
         for (index, account) in accounts.enumerated() {
             let soon = Date.now.addingTimeInterval(3600), later = Date.now.addingTimeInterval(4 * 86_400)
