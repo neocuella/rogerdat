@@ -56,6 +56,7 @@ struct LCDTextField: NSViewRepresentable {
         view.isRichText = false
         view.importsGraphics = false
         view.allowsUndo = true
+        view.usesFontPanel = false   // no font-panel syncing on every selection change
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false

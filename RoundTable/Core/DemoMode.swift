@@ -111,6 +111,7 @@ Should the pricing page use the dark or the light hero variant?
         for (index, agent) in agents.enumerated() where index > 0 && index < tails.count {
             runtime(for: agent.id).transcript = tails[index]
         }
+        if ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_LOAD"] != nil { startDemoLoad() }
         if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_MOVE"], let agent = agent(named: name) {
             movingAgentID = agent.id
         }
@@ -119,6 +120,56 @@ Should the pricing page use the dark or the light hero variant?
         }
         if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_OPEN"], let agent = agent(named: name) {
             revealRequest = agent.id
+        }
+    }
+
+    /// Debug: ROUNDTABLE_DEMO_LOAD=1 keeps every agent busy, for profiling: long Markdown transcripts,
+    /// a new step about five times a second each, and a new reply every couple of seconds.
+    private func startDemoLoad() {
+        let reply = """
+        ## Rate limits
+
+        Checked **every** public route in [routes.ts](/Users/demo/garage/api/routes.ts:42). Summary:
+
+        - `GET /users`: 100/min, matches the agreement
+        - `POST /orders`: *missing*, added a token bucket
+          - burst 20, refill 5/s
+        1. Updated the middleware
+        2. Added tests
+
+        | Route | Limit | Status |
+        |---|---|---|
+        | /users | 100/min | ok |
+        | /orders | 60/min | fixed |
+        """
+        for agent in agents {
+            let rt = runtime(for: agent.id)
+            rt.status = .working
+            rt.turnStartedAt = .now
+            rt.transcript = (0..<400).map { i in
+                switch i % 4 {
+                case 0: TranscriptItem(kind: .user, text: "Check the limits on batch \(i).")
+                case 1: TranscriptItem(kind: .tool, text: "Reading routes.ts")
+                default: TranscriptItem(kind: .assistant, text: reply)
+                }
+            }
+        }
+        let steps = ["Reading routes.ts", "Editing limiter.ts", "Running: npm test", "Searching the web: rate limit best practice",
+                     "Reading package.json", "Editing routes.ts"]
+        Task { @MainActor [weak self] in
+            var tick = 0
+            while let self, !Task.isCancelled {
+                tick += 1
+                for (index, agent) in self.agents.enumerated() {
+                    let rt = self.runtime(for: agent.id)
+                    rt.currentStep = steps[(tick + index) % steps.count] + " (\(tick))"
+                    if (tick + index * 3) % 10 == 0 {
+                        rt.transcript.append(TranscriptItem(kind: .tool, text: rt.currentStep))
+                        rt.transcript.append(TranscriptItem(kind: .assistant, text: reply))
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
         }
     }
 }
