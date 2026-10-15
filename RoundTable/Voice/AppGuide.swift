@@ -22,7 +22,8 @@ enum AppGuide {
     - Add a project: the folder+ next to "Projects", then pick a folder.
     - Add an agent: the person+ on a project's row in the sidebar; or click an empty bay on the board, or \
     select one with the arrow keys and press Return. In the New Agent sheet: name, subscription, project, \
-    new or existing thread, focus (what it should work on), permissions, model and effort.
+    new or existing thread, an optional role (what it's for, kept on every turn; empty means an open \
+    thread for anything), permissions, model and effort.
     - Each agent row shows a status dot, its plan, and its thread name or current step. Right-click it to put \
     it on or take it off the board, or to edit it.
 
@@ -51,6 +52,10 @@ enum AppGuide {
 
     Out of usage: the card offers Continue Elsewhere, which moves the agent to another subscription with a \
     handoff of what it was doing.
+
+    Dispatch itself (voice or the console) can: give an agent a task, put an agent on or off the board, \
+    stop an agent, report status, and create an agent ("create an agent called Leo in Garage on Claude", \
+    optionally with a role and a first task). It asks which project or subscription when that's unclear.
 
     Dispatch settings (sidebar, Dispatch): the brain's subscription and model, the voice and its speed, the \
     walkie-talkie effect, and which agent events get announced.

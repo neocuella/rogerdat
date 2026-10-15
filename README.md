@@ -32,7 +32,7 @@ The sidebar follows that order: Subscriptions, Projects (with their agents insid
 
 1. Add a subscription (+ next to Subscriptions): pick Claude or Codex and sign in in the browser. If Claude Code or Codex CLI isn't installed, the sheet offers to install it first (no Terminal or password). Each subscription's page shows its tool's version, with Update for Codex (Claude Code updates itself). If a CLI is already signed in on this Mac, the app offers to use it.
 2. Add a project folder (folder + next to Projects).
-3. Create an agent (person + on a project): name, subscription, new or existing thread, focus, permissions, model.
+3. Create an agent (person + on a project): name, subscription, new or existing thread, an optional role, permissions, model.
 
 Then message an agent from its card or conversation, type `Rick: look for X` in the bottom bar, or hold Right Option and say it to Dispatch.
 

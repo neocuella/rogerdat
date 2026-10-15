@@ -10,7 +10,20 @@ final class Dispatcher {
         var reply: String
         var targets: [UUID] = []
         var action = ""
+        /// Round Table's own words must be said (e.g. it's asking which project), not the brain's.
+        var ownReply = false
     }
+
+    /// An agent being created that's waiting for one answer (which project or subscription).
+    private struct PendingCreate {
+        var name: String, project: String?, subscription: String?, role: String, message: String?
+        var asked: Date
+        /// The subscriptions offered in the question, when it was "which email".
+        var choices: [UUID] = []
+        /// The question, to repeat when the answer doesn't match.
+        var question: String?
+    }
+    private var pendingCreate: PendingCreate?
 
     private let store: AppStore
     let brain: DispatchBrain
@@ -53,6 +66,26 @@ final class Dispatcher {
                 ? "Loud and clear, Chief. No units on the board yet. Create an agent and I'll dispatch it."
                 : Radio.loudAndClear)
         }
+        // The answer to "which project / which subscription?" for an agent being created.
+        if let pending = pendingCreate, Date.now.timeIntervalSince(pending.asked) < 120 {
+            if let filled = fill(pending, with: text) {
+                route = .phrase
+                actions = [filled]
+                return perform([filled])
+            }
+            // A short reply that isn't one of the options: ask again rather than treat it as a command.
+            if text.split(separator: " ").count <= 4, DispatchParser.parseCreate(text) == nil {
+                route = .phrase
+                return Outcome(reply: "Didn't catch that, Chief. " + (pending.question ?? "Which one?"), ownReply: true)
+            }
+            pendingCreate = nil
+        }
+        // Creating an agent (also the very first one).
+        if let create = DispatchParser.parseCreate(text) {
+            route = .phrase
+            actions = [create]
+            return perform([create])
+        }
         // No agents yet: the brain can still explain how to set things up.
         if roster.isEmpty && !brain.isAvailable {
             return Outcome(reply: "Copy, Chief, but there are no units on the board yet. Create an agent first.")
@@ -70,8 +103,9 @@ final class Dispatcher {
             actions = reply.actions
             var outcome = perform(reply.actions)
             let onlyStatus = reply.actions.allSatisfy { if case .status = $0 { true } else { false } }
-            // The brain's own words, unless it only asked for status (then the real-state report is better).
-            if !reply.say.isEmpty && !(onlyStatus && !reply.actions.isEmpty) { outcome.reply = reply.say }
+            // The brain's own words, unless it only asked for status (then the real-state report is better)
+            // or Round Table has to ask something itself.
+            if !reply.say.isEmpty && !(onlyStatus && !reply.actions.isEmpty) && !outcome.ownReply { outcome.reply = reply.say }
             return outcome
         }
         if asksHow, !brain.isAvailable {
@@ -92,6 +126,8 @@ final class Dispatcher {
         case .close(let agents): "close \(agents.joined(separator: ","))"
         case .stop(let agents): "stop \(agents.joined(separator: ","))"
         case .status(let agents): "status \(agents.isEmpty ? "all" : agents.joined(separator: ","))"
+        case .create(let name, let project, let subscription, _, _):
+            "create \(name) in \(project ?? "?") on \(subscription ?? "?")"
         }
     }
 
@@ -104,7 +140,7 @@ final class Dispatcher {
         case .open(let a): situation = .open; agents = a; message = nil
         case .close(let a): situation = .close; agents = a; message = nil
         case .stop(let a): situation = .stop; agents = a; message = nil
-        case .status: return
+        case .status, .create: return
         }
         guard let line = DispatchMemory.template(reply, agents: agents, message: message) else { return }
         Radio.learn(line, for: situation)
@@ -114,8 +150,13 @@ final class Dispatcher {
 
     /// Every agent in one line each: what Dispatch's brain knows about the board.
     func board() -> String {
-        guard !store.agents.isEmpty else { return "(no agents)" }
-        return store.agents.map { agent in
+        // Projects and subscriptions too, so the brain can create agents with the real names.
+        let projects: String = store.projects.map(\.name).joined(separator: ", ")
+        let subscriptions: String = store.accounts.map { (a: Account) -> String in "\(a.provider.displayName) · \(a.label)" }
+            .joined(separator: ", ")
+        let setup = "PROJECTS: \(projects.isEmpty ? "(none)" : projects)\nSUBSCRIPTIONS: \(subscriptions.isEmpty ? "(none)" : subscriptions)\nAGENTS:\n"
+        guard !store.agents.isEmpty else { return setup + "(no agents)" }
+        return setup + store.agents.map { agent in
             let rt = store.runtime(for: agent.id)
             var parts = [agent.name, rt.status.label]
             if rt.status == .working, !rt.currentStep.isEmpty { parts.append("doing: \(rt.currentStep)") }
@@ -123,7 +164,7 @@ final class Dispatcher {
             else if rt.status == .needsYou { parts.append("asks: \(Radio.firstSentence(rt.lastAgentMessage))") }
             if let project = store.project(agent.projectID) { parts.append("project: \(project.name)") }
             if let account = store.account(agent.accountID) { parts.append("on: \(account.provider.displayName) · \(account.label)") }
-            if !agent.role.isEmpty { parts.append("focus: \(agent.role)") }
+            if !agent.role.isEmpty { parts.append("role: \(agent.role)") }
             if !rt.changedFiles.isEmpty { parts.append("\(rt.changedFiles.count) files changed") }
             parts.append(agent.isOnWorkspace ? "card open" : "card closed")
             return "- " + parts.joined(separator: "; ")
@@ -216,6 +257,7 @@ final class Dispatcher {
 
     private func perform(_ actions: [DispatchParser.Action]) -> Outcome {
         var targets: [UUID] = [], log: [String] = [], replies: [String] = []
+        var ownReply = false
         func agents(_ names: [String]) -> [AgentConfig] { names.compactMap { store.agent(named: $0) } }
 
         for action in actions {
@@ -252,13 +294,134 @@ final class Dispatcher {
                 targets += names.isEmpty ? [] : list.map(\.id)
                 log.append(names.isEmpty ? "Status: everyone" : "Status: \(Radio.join(list.map(\.name)))")
                 replies.append(names.isEmpty ? overview() : list.map { report($0, detailed: true) }.joined(separator: " "))
+            case .create(let name, let project, let subscription, let role, let message):
+                let result = create(name: name, project: project, subscription: subscription, role: role, message: message)
+                if let id = result.id { targets.append(id) } else { ownReply = true }
+                log.append(result.log)
+                replies.append(result.reply)
             }
         }
         // One acknowledgement up front, then the facts: "Copy, Chief. Roberto off the board. Sofia on the board."
         let reply: String
         if replies.count == 1 { reply = replies[0] }
         else { reply = "Copy, Chief. " + replies.map(Radio.stripAck).joined(separator: " ") }
-        return Outcome(reply: reply, targets: targets, action: log.joined(separator: "  ·  "))
+        return Outcome(reply: reply, targets: targets, action: log.joined(separator: "  ·  "), ownReply: ownReply)
+    }
+
+    /// Creates an agent from what the Chief said, or explains what's missing. Never guesses between
+    /// several projects or subscriptions.
+    private func create(name: String, project: String?, subscription: String?, role: String,
+                        message: String?) -> (id: UUID?, log: String, reply: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        if store.agent(named: name) != nil {
+            return (nil, "Create \(name): taken", "Negative, Chief. There's already a \(name). Pick another name.")
+        }
+        if let similar = store.similarlyNamedAgent(to: name) {
+            return (nil, "Create \(name): too close to \(similar.name)",
+                    "Chief, \(name) sounds too close to \(similar.name) on the radio. Pick another name.")
+        }
+        func pick<T>(_ items: [T], _ spoken: String?, label: (T) -> [String]) -> T? {
+            if let spoken {
+                let s = spoken.lowercased()
+                let hits = items.filter { item in label(item).contains { $0.lowercased() == s || $0.lowercased().contains(s) } }
+                return hits.count == 1 ? hits[0] : nil
+            }
+            return items.count == 1 ? items[0] : nil
+        }
+        guard let proj = pick(store.projects, project, label: { [$0.name] }) else {
+            if store.projects.isEmpty {
+                return (nil, "Create \(name): no projects", "Chief, there's no project yet. Add a project folder first.")
+            }
+            let names = Radio.join(store.projects.map(\.name), conjunction: "or")
+            pendingCreate = PendingCreate(name: name, project: nil, subscription: subscription, role: role, message: message,
+                                          asked: .now, question: "Which project for \(name): \(names)?")
+            return (nil, "Create \(name): which project?", "Which project for \(name), Chief: \(names)?")
+        }
+        // Subscriptions by email, kind ("Claude") or the start of the email.
+        func signedOut(_ a: Account) -> Bool { if case .signedOut = store.authStates[a.id] { true } else { false } }
+        let usable = store.accounts.filter { (a: Account) -> Bool in dryRun || !signedOut(a) }
+        func labels(_ a: Account) -> [String] { [a.label, a.provider.displayName, a.label.components(separatedBy: "@").first ?? ""] }
+        // Said a kind that has several subscriptions ("Claude" with two emails): ask which email.
+        if let spoken = subscription?.lowercased(), !spoken.hasPrefix("id:") {
+            func matches(_ a: Account) -> Bool { labels(a).contains { $0.lowercased() == spoken || $0.lowercased().contains(spoken) } }
+            let hits = usable.filter(matches)
+            if hits.isEmpty, store.accounts.contains(where: matches) {
+                return (nil, "Create \(name): \(spoken) not signed in",
+                        "Chief, that subscription isn't signed in. Sign it in from Subscriptions, then call it again.")
+            }
+            if hits.count > 1 {
+                let emails = Radio.join(hits.map { (a: Account) -> String in a.label }, conjunction: "or")
+                let kind = Set(hits.map(\.provider)).count == 1 ? hits[0].provider.displayName : "subscription"
+                let question = "Which \(kind) for \(name): \(emails)?"
+                pendingCreate = PendingCreate(name: name, project: proj.name, subscription: nil, role: role, message: message,
+                                              asked: .now, choices: hits.map(\.id), question: question)
+                return (nil, "Create \(name): which \(kind)?", "Which \(kind) for \(name), Chief: \(emails)?")
+            }
+        }
+        let chosen = subscription.flatMap { $0.hasPrefix("id:") ? UUID(uuidString: String($0.dropFirst(3))) : nil }
+            .flatMap { store.account($0) }
+        guard let account = chosen ?? pick(usable, subscription, label: labels) else {
+            if usable.isEmpty {
+                return (nil, "Create \(name): no subscriptions", "Chief, there's no signed-in subscription. Add one first.")
+            }
+            // Just the kind when that's enough ("Claude or Codex"), the email's start too when kinds repeat.
+            let kinds = usable.map(\.provider.displayName)
+            let unique = Set(kinds).count == kinds.count
+            let spoken = Radio.join(usable.map { unique ? $0.provider.displayName
+                                                        : "\($0.provider.displayName) \($0.label.components(separatedBy: "@").first ?? $0.label)" },
+                                    conjunction: "or")
+            pendingCreate = PendingCreate(name: name, project: proj.name, subscription: nil, role: role, message: message,
+                                          asked: .now, question: "Which subscription for \(name): \(spoken)?")
+            return (nil, "Create \(name): which subscription?", "Which subscription for \(name), Chief: \(spoken)?")
+        }
+        pendingCreate = nil
+        guard !dryRun else {
+            return (nil, "Create \(name) in \(proj.name) (dry run)", "Copy, Chief. \(name)'s on the board in \(proj.name).")
+        }
+        let agent = AgentConfig(name: name, accountID: account.id, projectID: proj.id, role: role, onWorkspace: true)
+        store.addAgent(agent)
+        var reply = "Copy, Chief. \(name)'s on the board in \(proj.name)."
+        var log = "Create \(name) in \(proj.name) on \(account.provider.displayName)"
+        if let message, !message.isEmpty {
+            store.runtime(for: agent.id).send(message)
+            reply = "Copy, Chief. \(name)'s on the board in \(proj.name) and rolling."
+            log += " → \(message)"
+        }
+        return (agent.id, log, reply)
+    }
+
+    /// The Chief's answer ("Codex", "the tuiu project") filled into the agent waiting to be created.
+    private func fill(_ pending: PendingCreate, with answer: String) -> DispatchParser.Action? {
+        let a = answer.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard !a.isEmpty, a.split(separator: " ").count <= 6 else { return nil }
+        var p = pending
+        if p.project == nil, let proj = store.projects.first(where: { a.contains($0.name.lowercased()) }) {
+            p.project = proj.name
+        } else if p.subscription == nil, !p.choices.isEmpty {
+            // Picking among the emails offered: the full email, or its start ("alejandro").
+            let offered = p.choices.compactMap { store.account($0) }
+            // Any word of the email the Chief says counts: "alejandro", "the studio work one".
+            func words(_ text: String) -> Set<String> {
+                Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 3 })
+                    .subtracting(["com", "net", "org", "the", "one", "mail", "gmail"])
+            }
+            let said = words(a)
+            let hits = offered.filter { acc in
+                let email = acc.label.lowercased()
+                return a.contains(email) || !words(email).isDisjoint(with: said)
+            }
+            guard hits.count == 1 else { return nil }
+            p.subscription = "id:" + hits[0].id.uuidString   // exactly this one (emails can repeat across kinds)
+        } else if p.subscription == nil, let acc = store.accounts.first(where: {
+            a.contains($0.provider.displayName.lowercased()) || a.contains($0.label.lowercased())
+        }) {
+            // The kind ("Codex") when it's unique: emails can repeat across kinds.
+            let sameKind = store.accounts.filter { $0.provider == acc.provider }.count
+            p.subscription = sameKind == 1 ? acc.provider.displayName : acc.label
+        } else {
+            return nil
+        }
+        return .create(name: p.name, project: p.project, subscription: p.subscription, role: p.role, message: p.message)
     }
 
     /// One agent's state in a sentence.
@@ -356,11 +519,11 @@ enum Radio {
         line.replacingOccurrences(of: #"^(Copy, Chief\.|Copy that\.|Copy\.|10-4\.)\s*"#, with: "", options: .regularExpression)
     }
 
-    nonisolated static func join(_ names: [String]) -> String {
+    nonisolated static func join(_ names: [String], conjunction: String = "and") -> String {
         switch names.count {
         case 0: ""
         case 1: names[0]
-        default: names.dropLast().joined(separator: ", ") + " and " + names.last!
+        default: names.dropLast().joined(separator: ", ") + " \(conjunction) " + names.last!
         }
     }
 

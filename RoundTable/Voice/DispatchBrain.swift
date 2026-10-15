@@ -41,7 +41,12 @@ final class DispatchBrain {
 
         Answer with JSON only:
         {"say": "<what Dispatch says back, radio style, at most 20 words; up to 40 when explaining how to use Round Table>",
-         "actions": [{"type": "send|open|close|stop|status", "agents": ["Name"], "message": "<for send only>"}]}
+         "actions": [{"type": "send|open|close|stop|status", "agents": ["Name"], "message": "<for send only>"},
+                     {"type": "create", "name": "<new agent's name>", "project": "<project name>",
+                      "subscription": "<subscription email or kind>", "role": "<optional, only if the Chief stated one>",
+                      "message": "<optional first task, only if the Chief gave one>"}]}
+        To create an agent you need a new name and a project; leave project or subscription out if the Chief \
+        didn't say and there's more than one (Round Table will ask). Never invent a role or a task.
         """
         guard let raw = await ask(prompt), let json = Self.firstJSONObject(in: raw) else { return nil }
         let roster = store.agents.map(\.name)
@@ -55,6 +60,12 @@ final class DispatchBrain {
             case "close" where !names.isEmpty: actions.append(.close(names))
             case "stop" where !names.isEmpty: actions.append(.stop(names))
             case "status": actions.append(.status(names))
+            case "create":
+                let name = (item["name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { continue }
+                func text(_ key: String) -> String? { (item[key] as? String)?.trimmingCharacters(in: .whitespaces).nonEmpty }
+                actions.append(.create(name: name, project: text("project"), subscription: text("subscription"),
+                                       role: text("role") ?? "", message: text("message")))
             default: continue
             }
         }

@@ -40,11 +40,15 @@ struct EditAgentSheet: View {
                         LabeledContent("Color") { ColorSwatches(index: $colorIndex) }
                     }
 
-                    Section("Focus") {
-                        TextField("Focus", text: $role, prompt: Text("Owns the backend/ folder. Don't touch frontend."),
+                    Section {
+                        TextField("Role", text: $role, prompt: Text("Optional. e.g. Owns the backend folder; doesn't touch the frontend."),
                                   axis: .vertical)
                             .lineLimit(2...5)
                             .labelsHidden()
+                    } header: {
+                        Text("Role")
+                    } footer: {
+                        Text("What this agent is for, kept on every turn. Leave it empty for an open thread.")
                     }
 
                     Section("Behavior") {

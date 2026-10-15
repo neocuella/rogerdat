@@ -240,7 +240,7 @@ struct AgentCard: View {
                 LazyVStack(alignment: .leading, spacing: 5) {
                     let items = rt.transcript.filter(\.isConversation).suffix(Self.tailLength)
                     if items.isEmpty {
-                        Text(agent.role.nonEmpty.map { "Focus: \($0)" } ?? "Ready. Send a message below.")
+                        Text(agent.role.nonEmpty.map { "Role: \($0)" } ?? "Ready. Send a message below.")
                             .foregroundStyle(.tertiary)
                     }
                     ForEach(items) { item in

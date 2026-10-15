@@ -9,6 +9,19 @@ nonisolated enum DispatchParser {
         case close([String])
         case stop([String])
         case status([String])        // empty = everyone
+        /// A new agent: project and subscription as spoken (matched against the real ones), role and a
+        /// first task optional.
+        case create(name: String, project: String?, subscription: String?, role: String, message: String?)
+    }
+
+    /// "Create an agent called Leo in Garage", "new agent Leo in Garage on Claude": the instant version of
+    /// agent creation (the brain handles anything worded differently).
+    static func parseCreate(_ raw: String) -> Action? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".!?")))
+        guard let m = text.firstMatch(of: /(?i)^(?:please\s+)?(?:create|add|make|new)\s+(?:a\s+|an\s+)?(?:new\s+)?agent\s+(?:called\s+|named\s+)?([A-Za-zÀ-ÿ][\wÀ-ÿ'-]*)(?:\s+in\s+(?:the\s+)?(.+?))?(?:\s+(?:on|using)\s+(?:the\s+)?(.+?))?$/) else { return nil }
+        let project = m.2.map { String($0).replacingOccurrences(of: #"\s+project$"#, with: "", options: .regularExpression) }
+        let subscription = m.3.map { String($0).replacingOccurrences(of: #"\s+(subscription|plan)$"#, with: "", options: .regularExpression) }
+        return .create(name: String(m.1).capitalizedFirst, project: project, subscription: subscription, role: "", message: nil)
     }
 
     static func parse(_ raw: String, roster: [String]) -> [Action]? {
@@ -187,4 +200,8 @@ nonisolated enum DispatchParser {
         }
         return previous[b.count]
     }
+}
+
+extension String {
+    nonisolated var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

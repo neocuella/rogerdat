@@ -159,7 +159,7 @@ struct MainView: View {
     private func agentRow(_ agent: AgentConfig) -> some View {
         AgentRow(agent: agent)
             .tag(SidebarItem.agent(agent.id))
-            .help(agent.role.nonEmpty.map { "Focus: \($0)" } ?? "")
+            .help(agent.role.nonEmpty.map { "Role: \($0)" } ?? "")
             .contextMenu {
                 if agent.isOnWorkspace {
                     Button("Take Off the Board") { store.setOnWorkspace(agent.id, false) }
@@ -239,7 +239,7 @@ struct WelcomeView: View {
                 step(2, "Add a project", "Pick a folder for your agents to work in.",
                      done: !store.projects.isEmpty, current: !store.accounts.isEmpty && store.projects.isEmpty,
                      action: "Choose Folder…") { importingProject = true }
-                step(3, "Create an agent", "Give it a name you can call out, like Rick, and say what it should focus on.",
+                step(3, "Create an agent", "Give it a name you can call out, like Rick, and optionally a role.",
                      done: !store.agents.isEmpty, current: !store.accounts.isEmpty && !store.projects.isEmpty,
                      action: "New Agent") { showNewAgent = true }
             }

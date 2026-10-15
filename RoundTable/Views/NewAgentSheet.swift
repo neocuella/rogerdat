@@ -63,8 +63,9 @@ struct NewAgentSheet: View {
                     if loadingThreads { ProgressView().controlSize(.small).padding(.trailing, 28) }
                 }
 
-                TextField("Focus", text: $role, prompt: Text("Owns the backend/ folder. Don't touch frontend."),
+                TextField("Role", text: $role, prompt: Text("Optional. e.g. Owns the backend folder; doesn't touch the frontend."),
                           axis: .vertical)
+                    .help("What this agent is for, kept on every turn. Leave it empty for an open thread.")
                     .lineLimit(2...5)
 
                 Picker("Permissions", selection: $preset) {
