@@ -85,9 +85,13 @@ struct VoiceLine: View {
     var primary: Color = .primary
     var secondary: Color = .secondary
     var tint: Color = .accentColor
+    /// How many lines long words may wrap onto (the pill keeps one).
+    var lines = 1
+    /// When the words don't fit: keep about this many of the latest characters, cut at a word.
+    var maxCharacters: Int? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: lines > 1 ? .top : .center, spacing: 8) {
             Group {
                 if voice.phase == .listening || voice.phase == .thinking {
                     LevelBars(followsVoice: voice.phase == .listening).foregroundStyle(tint)
@@ -96,14 +100,24 @@ struct VoiceLine: View {
                 }
             }
             .frame(width: 18)
-            Text(text.isEmpty ? placeholder : text)
+            Text(text.isEmpty ? placeholder : Self.tail(text, maxCharacters))
                 .foregroundStyle(text.isEmpty ? secondary : primary)
-                .lineLimit(1)
+                .lineLimit(lines)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 // While talking, the newest words matter: cut the start, not the end.
                 .truncationMode(voice.phase == .replying ? .tail : .head)
                 .contentTransition(.opacity)
         }
         .help(voice.phase == .replying ? voice.reply : voice.heard)
+    }
+
+    /// The newest words of a long transcript: "…" and the end, starting at a word.
+    static func tail(_ text: String, _ limit: Int?) -> String {
+        guard let limit, text.count > limit, limit > 10 else { return text }
+        let end = String(text.suffix(limit - 1))
+        let start = end.firstIndex(of: " ").map { end.index(after: $0) } ?? end.startIndex
+        return "…" + end[start...]
     }
 
     private var icon: String {

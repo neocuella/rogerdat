@@ -304,6 +304,7 @@ struct DispatchConsole: View {
     /// Where the invisible field says the text, cursor and selection are.
     @State private var field = LCDFieldState()
     private var focused: Bool { field.focused }
+    @State private var screenWidth: CGFloat = 600
     /// The tube's turn-on sweep, 0 to 1.
     @State private var power: Double = 1
     /// Bumped when a card is selected, so the cursor lands in the console ready to type.
@@ -319,7 +320,11 @@ struct DispatchConsole: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            screen
+            // The console keeps one height; a taller screen (long text) rises out of it over the cards,
+            // so nothing above has to move or redraw.
+            Color.clear.frame(height: 40).frame(maxWidth: 760)
+                .overlay(alignment: .bottom) { screen }
+                .zIndex(1)
             // One button: hold to talk, or send what's typed.
             PushToTalkButton(send: sendAction, hovering: $buttonHovered)
         }
@@ -352,28 +357,55 @@ struct DispatchConsole: View {
     /// The recessed screen: dark when idle, backlit green when typing or when Dispatch is on, drawn
     /// through the CRT shader. The text field on top is invisible: it takes the typing, and the screen
     /// shows it (a shader can't draw over an AppKit text field).
+    private static let lineHeight: CGFloat = 20
+    /// The screen grows to this many lines of text, then scrolls.
+    private static let maxLines = 3
+    /// Space above the first typed line: a bit under half the spare height, because the pixel font's
+    /// letters sit low in their line, so the text reads centered.
+    private static let textTop: CGFloat = 1
+
+    /// How many lines the screen shows now: the typed text's, or a long voice transcript's.
+    private var visibleLines: Int {
+        if voiceMode {
+            // The words on screen at the LCD font's width; the level bars and margins take ~70 pt.
+            let words = voice.phase == .replying ? voice.reply : voice.heard
+            let perLine = max(10, Int((screenWidth - 70) / max(field.charWidth, 1)))
+            return min(Self.maxLines, max(1, Int((Double(words.count) / Double(perLine)).rounded(.up))))
+        }
+        let lines = Int((field.contentHeight / Self.lineHeight).rounded())
+        return min(Self.maxLines, max(1, hasText ? lines : 1))
+    }
+
     private var screen: some View {
+        // Backlit as soon as the screen is in use; the glow (bloom, soft shadow) only once there's something
+        // real on it, so the dim placeholder stays crisp.
         let lit = focused || voiceMode || !feedback.isEmpty
+        let glow = hasText || voiceMode || !feedback.isEmpty
         let talking = voiceMode && voice.phase == .replying
-        return ZStack {
+        let height = CGFloat(visibleLines - 1) * Self.lineHeight + 40
+        return ZStack(alignment: .topLeading) {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !talking)) { timeline in
-                display(lit: lit)
-                    .modifier(CRTEffect(lit: lit ? 1 : 0, power: power, flicker: talking ? 1 : 0,
+                display(lit: lit, glow: glow)
+                    .modifier(CRTEffect(lit: glow ? 1 : 0, power: power, flicker: talking ? 1 : 0,
                                         time: timeline.date.timeIntervalSinceReferenceDate
                                             .truncatingRemainder(dividingBy: 1000)))
             }
             if !voiceMode && feedback.isEmpty {
                 LCDTextField(text: $text, state: $field,
                              font: NSFont(name: HardwareFont.name, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular),
+                             lineHeight: Self.lineHeight,
                              onSubmit: submit,
                              onCancel: { if agentID == nil { store.clearSelection() } },
                              onArrow: { dx, dy in agentID == nil && store.moveSelection(dx: dx, dy: dy) },
                              focusToken: focusToken)
+                    .frame(height: CGFloat(visibleLines) * Self.lineHeight)
                     .padding(.leading, 14)
                     .padding(.trailing, 14 + 12)   // room for the block cursor at the end
+                    .padding(.top, Self.textTop)
             }
         }
-        .frame(height: 40)
+        .frame(height: height)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .clipShape(.rect(cornerRadius: 8))
         // Recessed into the rubber: dark rim, light catching the bottom edge.
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.9), lineWidth: 1.5))
@@ -382,6 +414,7 @@ struct DispatchConsole: View {
                 Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom))
         }
         .frame(maxWidth: 760)
+        .animation(.smooth(duration: 0.15), value: visibleLines)
         .onChange(of: lit) {
             // Lighting up plays the tube's turn-on once.
             guard lit else { return }
@@ -391,13 +424,17 @@ struct DispatchConsole: View {
     }
 
     /// What the screen shows, before the CRT pass.
-    private func display(lit: Bool) -> some View {
-        HStack(spacing: 10) {
+    private func display(lit: Bool, glow: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
             Group {
                 if voiceMode {
-                    VoiceLine(primary: Phosphor.lit, secondary: Phosphor.dim, tint: Phosphor.lit)
+                    // Long spoken messages wrap onto up to three lines, newest words kept in view.
+                    VoiceLine(primary: Phosphor.lit, secondary: Phosphor.dim, tint: Phosphor.lit, lines: Self.maxLines,
+                              maxCharacters: max(10, Int((screenWidth - 70) / max(field.charWidth, 1))) * Self.maxLines - 4)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.vertical, 10)
                 } else if !feedback.isEmpty {
-                    Text(feedback).lineLimit(1)
+                    Text(feedback).lineLimit(1).padding(.vertical, 10)
                 } else if buttonHovered && !hasText {
                     // Hovering the button: the screen says what it does.
                     HStack(spacing: 6) {
@@ -408,12 +445,12 @@ struct DispatchConsole: View {
                     .foregroundStyle(Phosphor.dim)
                     .help("Hold this button, or hold the Right Option key")
                 } else {
-                    typed
+                    typed.padding(.top, Self.textTop)
                 }
             }
             .font(.lcd(14))
             .foregroundStyle(Phosphor.lit)
-            .shadow(color: lit ? Phosphor.lit.opacity(0.3) : .clear, radius: 2)
+            .shadow(color: glow ? Phosphor.lit.opacity(0.3) : .clear, radius: 2)
             .frame(maxWidth: .infinity, alignment: .leading)
 
         }
@@ -423,39 +460,57 @@ struct DispatchConsole: View {
         .animation(.smooth(duration: 0.2), value: lit)
     }
 
-    /// The typed text, the selection and the block cursor, placed where the invisible field has them;
-    /// the placeholder when empty.
+    /// The typed text, the selection and the block cursor, placed where the invisible text view has them
+    /// (wrapped and scrolled the same way); the placeholder when empty.
     private var typed: some View {
-        // An overlay, so long text never widens the layout; it's clipped at the screen's typing area.
-        Color.clear.frame(maxWidth: .infinity).frame(height: 20).overlay(alignment: .leading) {
-        ZStack(alignment: .leading) {
-            if text.isEmpty {
-                Text(placeholder).foregroundStyle(Phosphor.dim).lineLimit(1).offset(x: 2)
-            } else {
-                if let selection = field.selection {
-                    Rectangle().fill(Phosphor.lit.opacity(0.85))
-                        .frame(width: selection.upperBound - selection.lowerBound, height: 17)
-                        .offset(x: selection.lowerBound)
+        let height = CGFloat(visibleLines) * Self.lineHeight
+        return Color.clear.frame(maxWidth: .infinity).frame(height: height).overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder).foregroundStyle(Phosphor.dim).lineLimit(1)
+                        .frame(height: Self.lineHeight)
+                } else {
+                    ForEach(Array(field.selection.enumerated()), id: \.offset) { _, rect in
+                        Rectangle().fill(Phosphor.lit.opacity(0.85))
+                            .frame(width: rect.width, height: Self.lineHeight - 3)
+                            .offset(x: rect.minX, y: rect.minY + 1.5)
+                    }
+                    lines
+                    if !field.selection.isEmpty {
+                        // Selected letters dark on the lit highlight, like an inverted LCD.
+                        lines.foregroundStyle(Phosphor.screenOff)
+                            .mask(alignment: .topLeading) {
+                                ZStack(alignment: .topLeading) {
+                                    ForEach(Array(field.selection.enumerated()), id: \.offset) { _, rect in
+                                        Rectangle().frame(width: rect.width, height: Self.lineHeight).offset(x: rect.minX, y: rect.minY)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            }
+                    }
                 }
-                Text(text).fixedSize().offset(x: field.textX)
-                if let selection = field.selection {
-                    // Selected letters dark on the lit highlight, like an inverted LCD.
-                    Text(text).fixedSize().offset(x: field.textX)
-                        .foregroundStyle(Phosphor.screenOff)
-                        .mask(alignment: .leading) {
-                            Rectangle().frame(width: selection.upperBound - selection.lowerBound, height: 20)
-                                .offset(x: selection.lowerBound - field.textX)
-                        }
+                if focused, field.selection.isEmpty, let caret = field.caret {
+                    BlockCursor(width: field.charWidth, atEnd: atLineEnd(caret))
+                        .frame(height: Self.lineHeight)
+                        .offset(x: caret.minX, y: caret.minY)
                 }
             }
-            if focused && field.selection == nil {
-                // Over a character it's see-through, so the letter under it still reads.
-                BlockCursor(width: field.charWidth, atEnd: field.caretX >= field.textX + CGFloat(text.utf16.count) * field.charWidth - 0.5)
-                    .offset(x: field.caretX)
-            }
-        }
         }
         .clipped()
+    }
+
+    private var lines: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(field.lines.enumerated()), id: \.offset) { _, line in
+                Text(line.text).fixedSize().frame(height: Self.lineHeight).offset(y: line.y)
+            }
+        }
+    }
+
+    /// The cursor is after the last character on its line (solid), not over one (see-through).
+    private func atLineEnd(_ caret: CGRect) -> Bool {
+        guard let line = field.lines.first(where: { abs($0.y - caret.minY) < 1 }) else { return true }
+        return caret.minX >= CGFloat(line.text.count) * field.charWidth - 0.5
     }
 
     /// Who the console talks to: the expanded agent, the card selected on the board, or Dispatch.

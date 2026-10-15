@@ -1,26 +1,35 @@
 import AppKit
 import SwiftUI
 
-/// Where the console screen should draw the text, cursor and selection, in points from the field's
-/// leading edge. Reported by the invisible field doing the editing, so clicks, drags, arrow keys and
-/// scrolling all line up with what the screen shows.
+/// Where the console screen should draw the text, cursor and selection, in points from the typing
+/// area's top-left corner (already scrolled). Reported by the invisible text view doing the editing, so
+/// wrapping, clicks, drags, arrow keys and scrolling all line up with what the screen shows.
 struct LCDFieldState: Equatable {
+    struct Line: Equatable {
+        var text: String
+        var y: CGFloat
+    }
+
     var focused = false
-    /// Where the first character starts (negative once long text scrolls).
-    var textX: CGFloat = 2
-    var caretX: CGFloat = 2
-    /// The selected stretch, if any.
-    var selection: ClosedRange<CGFloat>?
+    /// The wrapped lines, as the text view laid them out.
+    var lines: [Line] = []
+    var caret: CGRect?
+    /// The selected stretch, one rectangle per line it covers.
+    var selection: [CGRect] = []
+    /// Height of all the text (more than the visible area once it scrolls).
+    var contentHeight: CGFloat = 0
     /// One character's width (the font is monospaced): the block cursor's width.
     var charWidth: CGFloat = 8
 }
 
-/// A borderless text field whose own drawing is invisible (text, caret and selection are clear); the
-/// console screen draws them through the CRT shader using the positions it reports.
+/// A multi-line text view whose own drawing is invisible (text, caret and selection are clear); the
+/// console screen draws them through the CRT shader using the positions it reports. Return sends,
+/// Shift-Return adds a line; past the visible lines it scrolls.
 struct LCDTextField: NSViewRepresentable {
     @Binding var text: String
     @Binding var state: LCDFieldState
     var font: NSFont
+    var lineHeight: CGFloat
     var onSubmit: () -> Void
     /// Esc while typing (the board uses it to go back to Dispatch).
     var onCancel: () -> Void = {}
@@ -31,81 +40,112 @@ struct LCDTextField: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSTextField {
-        let field = ReportingTextField()
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = font
-        field.textColor = .clear
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
-        field.lineBreakMode = .byClipping
-        field.delegate = context.coordinator
-        // Nearly transparent: everything it draws (including the field editor's own selection, which
-        // turns gray when the window isn't key) stays hidden, while clicks and typing still land on it.
-        field.alphaValue = 0.011
-        field.stringValue = text
-        field.onFocus = { [weak coordinator = context.coordinator] in coordinator?.focusChanged() }
-        context.coordinator.field = field
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.verticalScrollElasticity = .none
+        // Nearly transparent: everything it draws stays hidden, while clicks, typing and scrolling land on it.
+        scroll.alphaValue = 0.011
+
+        let view = ReportingTextView()
+        view.isRichText = false
+        view.importsGraphics = false
+        view.allowsUndo = true
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.drawsBackground = false
+        view.font = font
+        view.textColor = .clear
+        view.insertionPointColor = .clear
+        view.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: NSColor.clear]
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.minSize = .zero
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        // Fixed line height, so the screen's lines and the view's lines are the same.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = lineHeight
+        paragraph.maximumLineHeight = lineHeight
+        view.defaultParagraphStyle = paragraph
+        view.typingAttributes = [.font: font, .foregroundColor: NSColor.clear, .paragraphStyle: paragraph]
+        view.string = text
+        view.delegate = context.coordinator
+        view.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.report() }
+        scroll.documentView = view
+
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.scrolled(_:)),
+                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        context.coordinator.view = view
+        context.coordinator.scroll = scroll
+        context.coordinator.report()
         #if DEBUG
-        // Debug: ROUNDTABLE_DEMO_CARET=<location>[,<length>] focuses the field with that selection, for screenshots.
+        // Debug: ROUNDTABLE_DEMO_CARET=<location>[,<length>] focuses it with that selection, for screenshots.
         if let spec = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_CARET"] {
             let parts = spec.split(separator: ",").compactMap { Int($0) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                field.window?.makeFirstResponder(field)
-                let editor = field.currentEditor() as? NSTextView
-                let length = (field.stringValue as NSString).length
-                let range = NSRange(location: min(parts.first ?? 0, length), length: parts.count > 1 ? parts[1] : 0)
-                if range.location >= length { editor?.moveToEndOfDocument(nil) } else { editor?.setSelectedRange(range) }
+                view.window?.makeFirstResponder(view)
+                let length = (view.string as NSString).length
+                let start = min(parts.first ?? 0, length)
+                let range = NSRange(location: start, length: min(parts.count > 1 ? parts[1] : 0, length - start))
+                view.setSelectedRange(range)
+                view.scrollRangeToVisible(NSRange(location: NSMaxRange(range), length: 0))
             }
         }
         #endif
-        return field
+        return scroll
     }
 
-    func updateNSView(_ field: NSTextField, context: Context) {
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        guard let view = context.coordinator.view else { return }
         if focusToken != context.coordinator.focusToken {
             context.coordinator.focusToken = focusToken
-            DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         }
-        if field.stringValue != text {
-            field.stringValue = text
+        if view.string != text {
+            view.string = text
+            view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
             context.coordinator.report()
         }
     }
 
-    final class Coordinator: NSObject, NSTextFieldDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: LCDTextField
-        weak var field: NSTextField?
+        weak var view: NSTextView?
+        weak var scroll: NSScrollView?
         var focusToken = 0
-        private var observing = false
 
         init(_ parent: LCDTextField) { self.parent = parent }
 
         deinit { NotificationCenter.default.removeObserver(self) }
 
-        @objc private func selectionChanged(_ note: Notification) {
-            guard note.object as? NSTextView === editor else { return }
+        @objc func scrolled(_ note: Notification) { report() }
+
+        func textDidChange(_ note: Notification) {
+            guard let view else { return }
+            parent.text = view.string
             report()
         }
 
-        /// The field scrolled its text (long text, or the caret moved out of view).
-        @objc private func scrolled(_ note: Notification) {
-            guard let editor, note.object as? NSView === editor.superview else { return }
-            report()
-        }
+        func textViewDidChangeSelection(_ note: Notification) { report() }
 
-        func controlTextDidChange(_ note: Notification) {
-            guard let field else { return }
-            parent.text = field.stringValue
-            report()
-        }
-
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
-            case #selector(NSResponder.insertNewline(_:)): parent.onSubmit()
+            case #selector(NSResponder.insertNewline(_:)):
+                // Shift-Return: a new line. Return: send.
+                if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { return false }
+                parent.onSubmit()
+            case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                return false
             case #selector(NSResponder.cancelOperation(_:)): parent.onCancel()
             case #selector(NSResponder.moveUp(_:)) where textView.string.isEmpty: _ = parent.onArrow(0, -1)
             case #selector(NSResponder.moveDown(_:)) where textView.string.isEmpty: _ = parent.onArrow(0, 1)
@@ -116,87 +156,82 @@ struct LCDTextField: NSViewRepresentable {
             return true
         }
 
-        func controlTextDidEndEditing(_ note: Notification) { report() }
-
-        /// The field took or lost focus: hide the system caret and selection, follow selection changes.
-        func focusChanged() {
-            guard let editor = editor else { report(); return }
-            editor.insertionPointColor = .clear
-            editor.selectedTextAttributes = [.backgroundColor: NSColor.clear, .foregroundColor: NSColor.clear]
-            if !observing {
-                observing = true
-                NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged(_:)),
-                                                       name: NSTextView.didChangeSelectionNotification, object: nil)
-                NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)),
-                                                       name: NSView.boundsDidChangeNotification, object: nil)
-            }
-            editor.superview?.postsBoundsChangedNotifications = true
-            report()
-        }
-
-        /// The field editor, while this field is being edited.
-        private var editor: NSTextView? {
-            guard let field, let editor = field.currentEditor() as? NSTextView,
-                  field.window?.firstResponder === editor else { return nil }
-            return editor
-        }
-
-        /// Measures where things are now and hands it to the screen (after AppKit finishes scrolling).
+        /// Measures the layout now and hands it to the screen (after AppKit finishes scrolling).
         func report() {
             DispatchQueue.main.async { [weak self] in
-                guard let self, let field = self.field else { return }
-                var state = self.parent.state
-                state.charWidth = ("M" as NSString).size(withAttributes: [.font: self.parent.font]).width
-                if let editor = self.editor {
-                    state.focused = true
-                    let range = editor.selectedRange()
-                    state.textX = self.x(of: 0, in: editor, field: field) ?? state.textX
-                    let start = self.x(of: range.location, in: editor, field: field) ?? state.caretX
-                    state.caretX = start
-                    if range.length > 0, let end = self.x(of: range.location + range.length, in: editor, field: field) {
-                        state.selection = start...end
-                    } else {
-                        state.selection = nil
+                guard let self, let view = self.view, let layout = view.layoutManager,
+                      let container = view.textContainer else { return }
+                layout.ensureLayout(for: container)
+                let font = self.parent.font, lineHeight = self.parent.lineHeight
+                let scrollY = self.scroll?.contentView.bounds.origin.y ?? 0
+                let string = view.string as NSString
+                var state = LCDFieldState()
+                state.charWidth = ("M" as NSString).size(withAttributes: [.font: font]).width
+                state.focused = view.window?.firstResponder === view
+
+                // Lines as laid out (wrapping included).
+                let all = layout.glyphRange(for: container)
+                layout.enumerateLineFragments(forGlyphRange: all) { rect, _, _, glyphs, _ in
+                    let chars = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+                    let piece = string.substring(with: chars).trimmingCharacters(in: .newlines)
+                    state.lines.append(.init(text: piece, y: rect.minY - scrollY))
+                }
+                let extra = layout.extraLineFragmentRect
+                state.contentHeight = max(layout.usedRect(for: container).height, extra.maxY, lineHeight)
+
+                // Cursor and selection.
+                let range = view.selectedRange()
+                if range.length > 0 {
+                    let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                    layout.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: glyphs, in: container) { rect, _ in
+                        // A run of whole lines comes back as one tall rectangle; the screen wants one per line.
+                        var y = rect.minY
+                        while y < rect.maxY - 1 {
+                            state.selection.append(CGRect(x: rect.minX, y: y - scrollY, width: rect.width, height: lineHeight))
+                            y += lineHeight
+                        }
                     }
                 } else {
-                    state.focused = false
-                    state.selection = nil
-                    state.textX = 2
+                    state.caret = self.caretRect(at: range.location, string: string, layout: layout, container: container)
+                        .map { $0.offsetBy(dx: 0, dy: -scrollY) }
                 }
                 if state != self.parent.state { self.parent.state = state }
             }
         }
 
-        /// A character position's x in the field, from the editor's text layout (exact even for
-        /// characters scrolled out of view, unlike the screen-rect lookups that clip to the visible area).
-        private func x(of index: Int, in editor: NSTextView, field: NSTextField) -> CGFloat? {
-            guard let layout = editor.layoutManager, let container = editor.textContainer else { return nil }
-            let length = (editor.string as NSString).length
-            var x: CGFloat = 0
-            if length > 0 {
-                let char = NSRange(location: min(index, length - 1), length: 1)
-                let rect = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: char, actualCharacterRange: nil),
-                                               in: container)
-                x = index >= length ? rect.maxX : rect.minX
+        private func caretRect(at index: Int, string: NSString, layout: NSLayoutManager,
+                               container: NSTextContainer) -> CGRect? {
+            let lineHeight = parent.lineHeight
+            if string.length == 0 { return CGRect(x: 0, y: 0, width: 1, height: lineHeight) }
+            // After a final newline: the empty line below.
+            if index >= string.length, string.character(at: string.length - 1) == 10 {
+                let extra = layout.extraLineFragmentRect
+                return CGRect(x: 0, y: extra.minY, width: 1, height: lineHeight)
             }
-            let point = editor.convert(NSPoint(x: x + editor.textContainerOrigin.x, y: 0), to: nil)
-            return field.convert(point, from: nil).x
+            let char = NSRange(location: min(index, string.length - 1), length: 1)
+            let glyphs = layout.glyphRange(forCharacterRange: char, actualCharacterRange: nil)
+            var line = layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+            let glyph = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            line.size.width = 1
+            line.origin.x = index >= string.length ? glyph.maxX : glyph.minX
+            return line
         }
     }
 }
 
-/// Tells its coordinator when it gains focus (AppKit has no delegate call for that).
-private final class ReportingTextField: NSTextField {
-    var onFocus: (() -> Void)?
+/// Tells its coordinator when it gains or loses focus (AppKit has no delegate call for that).
+private final class ReportingTextView: NSTextView {
+    var onFocusChange: (() -> Void)?
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
-        if became { DispatchQueue.main.async { self.onFocus?() } }
+        if became { onFocusChange?() }
         return became
     }
 
-    override func textDidEndEditing(_ notification: Notification) {
-        super.textDidEndEditing(notification)
-        onFocus?()
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onFocusChange?() }
+        return resigned
     }
 }

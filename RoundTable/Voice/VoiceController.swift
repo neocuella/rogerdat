@@ -88,7 +88,7 @@ final class VoiceController {
             // Debug: hold the overlay in one phase, with a fake voice level while "listening".
             Task {
                 try? await Task.sleep(for: .seconds(1))
-                heard = "Rick, check the rate limiter on the public routes"
+                heard = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_HEARD"] ?? "Rick, check the rate limiter on the public routes"
                 highlightNamed(in: heard)
                 phase = mode == "listening" ? .listening : .thinking
                 show()
