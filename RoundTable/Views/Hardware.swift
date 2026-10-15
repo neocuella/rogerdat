@@ -348,6 +348,7 @@ struct DispatchConsole: View {
         }
         .padding(.horizontal, 16)
         .environment(\.colorScheme, .dark)
+        .task { await demoGrow() }
         .onAppear { voice.barsOnScreen += 1 }
         .onChange(of: store.selectedSlot) { if agentID == nil, store.selectedSlot != nil { focusToken += 1 } }
         .onChange(of: store.selectedAgentID) { if agentID == nil, store.selectedAgentID != nil { focusToken += 1 } }
@@ -358,6 +359,22 @@ struct DispatchConsole: View {
     /// through the CRT shader. The text field on top is invisible: it takes the typing, and the screen
     /// shows it (a shader can't draw over an AppKit text field).
     private static let lineHeight: CGFloat = 20
+
+    /// Debug: ROUNDTABLE_DEMO_GROW=1 steps the typed text through one, two and three lines, to watch the screen grow.
+    private func demoGrow() async {
+        #if DEBUG
+        guard ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_GROW"] != nil else { return }
+        let words = "Rick, I need you to go through every public route in the API, check the rate limiter on each one, make sure the limits match what we agreed with the client last week, and then write a short report"
+        let steps = [String(words.prefix(40)), String(words.prefix(110)), words]
+        try? await Task.sleep(for: .seconds(3))
+        while !Task.isCancelled {
+            for step in steps + steps.reversed().dropFirst() {
+                text = step
+                try? await Task.sleep(for: .seconds(1.2))
+            }
+        }
+        #endif
+    }
     /// The screen grows to this many lines of text, then scrolls.
     private static let maxLines = 3
     /// Space above the first typed line: a bit under half the spare height, because the pixel font's
@@ -394,6 +411,7 @@ struct DispatchConsole: View {
                 LCDTextField(text: $text, state: $field,
                              font: NSFont(name: HardwareFont.name, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular),
                              lineHeight: Self.lineHeight,
+                             maxLines: Self.maxLines,
                              onSubmit: submit,
                              onCancel: { if agentID == nil { store.clearSelection() } },
                              onArrow: { dx, dy in agentID == nil && store.moveSelection(dx: dx, dy: dy) },
@@ -413,8 +431,25 @@ struct DispatchConsole: View {
             RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1).offset(y: 1).mask(
                 Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom))
         }
+        // Risen over the cards, it casts a shadow, as if lifted out of the console.
+        // The higher it rises, the farther below it the shadow falls and the softer it gets.
+        .background {
+            let lift = CGFloat(visibleLines - 1)
+            RoundedRectangle(cornerRadius: 8).fill(.black)
+                .shadow(color: .black, radius: 3 + lift * 2, y: lift * 3)
+                .shadow(color: .black.opacity(0.85), radius: 8 + lift * 9, y: lift * 9)
+                .opacity(visibleLines > 1 ? 1 : 0)
+                .animation(.spring(duration: 0.45, bounce: 0.25), value: visibleLines)
+        }
+        .overlay {
+            // Light catching the lifted edge.
+            RoundedRectangle(cornerRadius: 8).strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35)),
+                lineWidth: 1)
+                .opacity(visibleLines > 1 ? 1 : 0)
+        }
         .frame(maxWidth: 760)
-        .animation(.smooth(duration: 0.15), value: visibleLines)
+        .animation(.smooth(duration: 0.3), value: visibleLines)
         .onChange(of: lit) {
             // Lighting up plays the tube's turn-on once.
             guard lit else { return }
@@ -502,7 +537,11 @@ struct DispatchConsole: View {
     private var lines: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(field.lines.enumerated()), id: \.offset) { _, line in
-                Text(line.text).fixedSize().frame(height: Self.lineHeight).offset(y: line.y)
+                // Lines slide with the screen; their words swap at once instead of cross-fading (no ghosting).
+                Text(line.text).fixedSize().contentTransition(.identity)
+                    .frame(height: Self.lineHeight).offset(y: line.y)
+                    // A new line rises in from below as the screen opens (and sinks away as it closes).
+                    .transition(.offset(y: Self.lineHeight).combined(with: .opacity))
             }
         }
     }

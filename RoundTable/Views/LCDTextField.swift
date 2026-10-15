@@ -30,6 +30,8 @@ struct LCDTextField: NSViewRepresentable {
     @Binding var state: LCDFieldState
     var font: NSFont
     var lineHeight: CGFloat
+    /// The screen grows to this many lines before it scrolls.
+    var maxLines: Int
     var onSubmit: () -> Void
     /// Esc while typing (the board uses it to go back to Dispatch).
     var onCancel: () -> Void = {}
@@ -163,7 +165,12 @@ struct LCDTextField: NSViewRepresentable {
                       let container = view.textContainer else { return }
                 layout.ensureLayout(for: container)
                 let font = self.parent.font, lineHeight = self.parent.lineHeight
-                let scrollY = self.scroll?.contentView.bounds.origin.y ?? 0
+                let extra = layout.extraLineFragmentRect
+                let contentHeight = max(layout.usedRect(for: container).height, extra.maxY, lineHeight)
+                // Until it's taller than the screen can grow, the screen is about to show it all: ignore the
+                // view's momentary scroll to the cursor, or the lines would jump and slide back.
+                let scrollY = contentHeight <= lineHeight * CGFloat(self.parent.maxLines) + 0.5
+                    ? 0 : self.scroll?.contentView.bounds.origin.y ?? 0
                 let string = view.string as NSString
                 var state = LCDFieldState()
                 state.charWidth = ("M" as NSString).size(withAttributes: [.font: font]).width
@@ -176,8 +183,7 @@ struct LCDTextField: NSViewRepresentable {
                     let piece = string.substring(with: chars).trimmingCharacters(in: .newlines)
                     state.lines.append(.init(text: piece, y: rect.minY - scrollY))
                 }
-                let extra = layout.extraLineFragmentRect
-                state.contentHeight = max(layout.usedRect(for: container).height, extra.maxY, lineHeight)
+                state.contentHeight = contentHeight
 
                 // Cursor and selection.
                 let range = view.selectedRange()
