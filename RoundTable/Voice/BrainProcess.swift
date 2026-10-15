@@ -92,6 +92,8 @@ final class BrainProcess {
                 pending = continuation
                 _ = sendRequest("turn/start", ["threadId": threadID, "input": [["type": "text", "text": prompt]]])
             }
+        case .opencode:
+            return nil   // Dispatch's brain runs on Claude or Codex only
         }
     }
 
@@ -111,14 +113,14 @@ final class BrainProcess {
 
     private func start() async -> Bool {
         stop()
-        guard let exe = Shell.resolve(account.provider.binaryName) else { return false }
+        guard account.provider != .opencode, let exe = Shell.resolve(account.provider.binaryName) else { return false }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let args: [String] = switch account.provider {
         case .claude:
             ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
              "--tools", "", "--strict-mcp-config", "--no-session-persistence",
              "--system-prompt", persona, "--model", model.isEmpty ? "haiku" : model]
-        case .codex:
+        case .codex, .opencode:
             // The brain needs none of the user's MCP servers or hooks; skipping them saves time.
             ["app-server", "-c", "mcp_servers={}", "-c", "features.hooks=false"]
         }
@@ -195,6 +197,8 @@ final class BrainProcess {
             if obj["is_error"] as? Bool == true { finish(nil); stop(); return }
             finish(Answer(text: obj["result"] as? String ?? "", contextTokens: tokens))
 
+        case .opencode:
+            break
         case .codex:
             if let id = obj["id"] as? Int, obj["method"] == nil {
                 requestWaiters.removeValue(forKey: id)?.resume(returning: obj["result"] as? [String: Any])

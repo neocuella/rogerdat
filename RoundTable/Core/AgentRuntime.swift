@@ -75,6 +75,8 @@ final class AgentRuntime {
     @ObservationIgnored private var stderrTail: [String] = []
     @ObservationIgnored private var toolItemIndex: [String: Int] = [:]
     @ObservationIgnored private var codexQueue: [String] = []
+    /// The OpenCode model's context window for this turn (from the model list), for the context battery.
+    @ObservationIgnored private var openCodeWindow: Int?
     /// Bumped on every launch so callbacks from a replaced process are ignored.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var turnAskedForInput = false
@@ -199,7 +201,8 @@ final class AgentRuntime {
               let account = store.account(agent.accountID),
               let project = store.project(agent.projectID) else { return }
 
-        if account.provider == .codex && isRunning {
+        // Codex and OpenCode run one process per turn: a message sent mid-turn waits for the next one.
+        if account.provider != .claude && isRunning {
             codexQueue.append(text)
             append(TranscriptItem(kind: .user, text: text, detail: "queued"))
             return
@@ -211,6 +214,7 @@ final class AgentRuntime {
         switch account.provider {
         case .claude: sendClaude(text, agent: agent, account: account, project: project)
         case .codex: runCodexTurn(text, agent: agent, account: account, project: project)
+        case .opencode: runOpenCodeTurn(text, agent: agent, account: account, project: project)
         }
     }
 
@@ -361,7 +365,11 @@ final class AgentRuntime {
         let exe = Shell.resolve(account.provider.binaryName).map(Shell.quote) ?? account.provider.binaryName
         let command: String
         if let sid = agent.sessionID {
-            command = account.provider == .claude ? "\(exe) --resume \(sid)" : "\(exe) resume \(sid)"
+            command = switch account.provider {
+            case .claude: "\(exe) --resume \(sid)"
+            case .codex: "\(exe) resume \(sid)"
+            case .opencode: "\(exe) --session \(sid)"
+            }
         } else {
             command = exe
         }
@@ -454,14 +462,14 @@ final class AgentRuntime {
     // MARK: Process plumbing
 
     private func launch(executable: String, args: [String], account: Account, cwd: String,
-                        keepStdinOpen: Bool, onLine: @escaping @MainActor @Sendable (String) -> Void,
+                        keepStdinOpen: Bool, extraEnv: [String: String] = [:], onLine: @escaping @MainActor @Sendable (String) -> Void,
                         onExit: @escaping @MainActor @Sendable (Int32) -> Void) -> Bool {
         generation += 1
         let launchGeneration = generation
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
-        process.environment = Shell.environment(for: account)
+        process.environment = Shell.environment(for: account).merging(extraEnv) { _, new in new }
         process.currentDirectoryURL = URL(fileURLWithPath: cwd)
 
         let out = Pipe(), err = Pipe()
@@ -775,6 +783,104 @@ final class AgentRuntime {
             let items = item["items"] as? [[String: Any]] ?? []
             return items.first { $0["completed"] as? Bool != true }?["text"] as? String ?? "Planning"
         default: return "Working"
+        }
+    }
+
+    // MARK: OpenCode
+
+    /// One `opencode run --format json` per turn, continuing the session by id. OpenCode has no flag for
+    /// extra instructions, so the agent's role goes at the top of a new session's first message.
+    private func runOpenCodeTurn(_ text: String, agent: AgentConfig, account: Account, project: Project) {
+        guard let exe = Shell.resolve("opencode") else {
+            fail("OpenCode isn't installed on this Mac. Install it from this agent's subscription page.")
+            return
+        }
+        var args = ["run", "--format", "json", "--dir", project.path]
+        var message = text
+        if let sid = agent.sessionID {
+            args += ["--session", sid]
+        } else {
+            message = rolePrompt(agent) + "\n\n---\n\n" + text
+            args += ["--title", agent.name]
+        }
+        switch agent.preset {
+        case .readOnly: args += ["--agent", "plan"]   // OpenCode's built-in read-only agent
+        case .standard: break                          // asks are turned down and shown as permission requests
+        case .free: args.append("--auto")
+        }
+        if !agent.model.isEmpty { args += ["--model", agent.model] }
+        if let effort = agent.effort { args += ["--variant", effort] }
+        args.append(message)
+        openCodeWindow = agent.model.isEmpty ? nil : ModelCatalog.contextWindow(for: account, model: agent.model)
+
+        // Tools allowed always or just this once ("opencode:bash" → {"bash":"allow"}), merged into OpenCode's
+        // permission config for this run only.
+        let allowed = ((agent.allowedTools ?? []) + oneTimeRules).filter { $0.hasPrefix("opencode:") }
+            .map { String($0.dropFirst("opencode:".count)) }
+        var extraEnv: [String: String] = [:]
+        if !allowed.isEmpty, let data = try? JSONSerialization.data(withJSONObject: Dictionary(uniqueKeysWithValues: allowed.map { ($0, "allow") })) {
+            extraEnv["OPENCODE_PERMISSION"] = String(decoding: data, as: UTF8.self)
+        }
+
+        _ = launch(executable: exe, args: args, account: account, cwd: project.path, keepStdinOpen: false,
+                   extraEnv: extraEnv,
+                   onLine: { [weak self] in self?.handleOpenCodeLine($0) },
+                   onExit: { [weak self] code in self?.openCodeExited(code) })
+    }
+
+    private func openCodeExited(_ code: Int32) {
+        process = nil
+        if status == .working {
+            if code == 0 {
+                finishTurn(resultText: lastAgentMessage, isError: false, permissionDenials: pendingDenials.count)
+            } else {
+                fail(stderrTail.suffix(5).joined(separator: "\n").nonEmpty ?? "opencode exited with code \(code)")
+            }
+        }
+        if !codexQueue.isEmpty, status != .error, status != .rateLimited, pendingDenials.isEmpty {
+            let next = codexQueue.removeFirst()
+            guard let store, let agent = store.agent(agentID), let account = store.account(agent.accountID),
+                  let project = store.project(agent.projectID) else { return }
+            beginTurn()
+            runOpenCodeTurn(next, agent: agent, account: account, project: project)
+        }
+    }
+
+    private func handleOpenCodeLine(_ line: String) {
+        // Without --auto, OpenCode turns a permission ask down and says so in a plain line.
+        if let match = line.firstMatch(of: /permission requested: ([^(]+)\((.*)\); auto-rejecting/) {
+            let kind = match.1.trimmingCharacters(in: .whitespaces), patterns = String(match.2)
+            pendingDenials.append(PermissionDenial(summary: "\(kind.capitalized): \(patterns)", rule: "opencode:\(kind)"))
+            return
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let type = obj["type"] as? String else { return }
+        if let sid = obj["sessionID"] as? String { saveSessionID(sid) }
+        let part = obj["part"] as? [String: Any] ?? [:]
+        switch type {
+        case "step_start":
+            currentStep = "Thinking"
+        case "text":
+            if let text = part["text"] as? String { appendAssistant(text) }
+        case "reasoning":
+            if let text = part["text"] as? String, !text.isEmpty {
+                append(TranscriptItem(kind: .thinking, text: "Thinking", detail: text))
+            }
+        case "tool_use":
+            append(OpenCode.toolItem(part))
+            noteChangedFile(OpenCode.changedFile(part))
+            currentStep = "Thinking"
+        case "step_finish":
+            if let total = ((part["tokens"] as? [String: Any])?["total"] as? NSNumber)?.intValue, total > 0 {
+                context = ContextUsage(used: total, window: openCodeWindow ?? context?.window ?? 200_000)
+            }
+        case "error":
+            let error = obj["error"] as? [String: Any]
+            let message = ((error?["data"] as? [String: Any])?["message"] ?? error?["name"]) as? String ?? "OpenCode error"
+            append(TranscriptItem(kind: .error, text: message))
+            finishTurn(resultText: message, isError: true)
+        default:
+            break
         }
     }
 

@@ -10,6 +10,10 @@ nonisolated struct ModelOption: Identifiable, Hashable, Sendable {
     var defaultEffort: String?
     /// An earlier version, listed after the current ones.
     var earlier = false
+    /// OpenCode: the provider it comes from, shown as a submenu.
+    var group: String?
+    /// Context window in tokens, when the CLI reports it (for the context battery).
+    var contextWindow: Int?
 }
 
 /// Models an agent can pick, with their effort levels. Claude reports what the signed-in account offers
@@ -40,12 +44,18 @@ nonisolated enum ModelCatalog {
 
     private static let cache = ModelCache()
 
+    /// A model's context window, if its subscription's list (already loaded) reports one.
+    static func contextWindow(for account: Account, model: String) -> Int? {
+        cache.get(account.id)?.first { $0.id == model }?.contextWindow
+    }
+
     static func models(for account: Account) async -> [ModelOption] {
         if let cached = cache.get(account.id) { return cached }
         let list: [ModelOption]
         switch account.provider {
         case .claude: list = (await claude(account)) + earlierClaude
         case .codex: list = await codex(account)
+        case .opencode: list = await OpenCode.models()
         }
         if !list.isEmpty { cache.set(account.id, list) }
         return list

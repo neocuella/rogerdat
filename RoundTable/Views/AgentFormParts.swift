@@ -11,6 +11,62 @@ struct ModelPicker: View {
     @State private var loading = false
 
     var body: some View {
+        if account?.provider == .opencode {
+            groupedPicker
+        } else {
+            standardPicker
+        }
+        if let option = models.first(where: { $0.id == model }), !customModel, !option.detail.isEmpty {
+            Text(option.detail).font(.caption).foregroundStyle(.secondary)
+        } else if model.isEmpty && !customModel {
+            Text(account?.provider == .opencode ? "Uses the default model set in OpenCode."
+                                                : "Uses the model set for this subscription in the CLI.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if customModel {
+            TextField("Model ID", text: $model, prompt: Text(account?.provider == .opencode ? "e.g. openrouter/anthropic/claude-sonnet-5.5"
+                                                                                          : "e.g. claude-sonnet-5-5"))
+        }
+        // OpenCode models only take an effort when they list variants for it.
+        if let effort, !(account?.provider == .opencode && (models.first { $0.id == model }?.efforts.isEmpty ?? true)) {
+            effortPicker(effort)
+        }
+    }
+
+    /// OpenCode: hundreds of models across providers, so one submenu per provider.
+    private var groupedPicker: some View {
+        let groups = Dictionary(grouping: models, by: { $0.group ?? "" })
+        let current = customModel ? "Other…" : (models.first { $0.id == model }?.name ?? (model.isEmpty ? "Default" : model))
+        return LabeledContent("Model") {
+            Menu(current) {
+                Button("Default") { customModel = false; model = "" }
+                Divider()
+                ForEach(groups.keys.sorted(), id: \.self) { group in
+                    Menu(Self.providerName(group)) {
+                        ForEach(groups[group] ?? []) { option in
+                            Button(option.name) { customModel = false; model = option.id }
+                        }
+                    }
+                }
+                Divider()
+                Button("Other…") { customModel = true }
+            }
+            .fixedSize()
+            .disabled(loading && models.isEmpty)
+        }
+        .task(id: account?.id) { await load() }
+        .onChange(of: model) { keepEffortValid() }
+    }
+
+    /// "openrouter" → "OpenRouter", "opencode-go" → "OpenCode Go".
+    static func providerName(_ id: String) -> String {
+        let known = ["opencode": "OpenCode", "opencode-go": "OpenCode Go", "openrouter": "OpenRouter", "openai": "OpenAI",
+                     "anthropic": "Anthropic", "nvidia": "Nvidia", "zenmux": "ZenMux", "cerebras": "Cerebras",
+                     "tokenrouter": "TokenRouter", "google": "Google", "groq": "Groq", "xai": "xAI", "deepseek": "DeepSeek"]
+        return known[id] ?? id.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
+    }
+
+    private var standardPicker: some View {
         Picker("Model", selection: Binding(
             get: { customModel ? "__custom" : model },
             set: { value in
@@ -35,17 +91,6 @@ struct ModelPicker: View {
         .disabled(loading && models.isEmpty)
         .task(id: account?.id) { await load() }
         .onChange(of: model) { keepEffortValid() }
-        if let option = models.first(where: { $0.id == model }), !customModel, !option.detail.isEmpty {
-            Text(option.detail).font(.caption).foregroundStyle(.secondary)
-        } else if model.isEmpty && !customModel {
-            Text("Uses the model set for this subscription in the CLI.").font(.caption).foregroundStyle(.secondary)
-        }
-        if customModel {
-            TextField("Model ID", text: $model, prompt: Text("e.g. claude-sonnet-5-5"))
-        }
-        if let effort {
-            effortPicker(effort)
-        }
     }
 
     /// The levels the chosen model takes; Default uses the model's own level.

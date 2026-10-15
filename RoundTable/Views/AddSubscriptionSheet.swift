@@ -39,6 +39,7 @@ struct AddSubscriptionSheet: View {
                 #if DEBUG
                 // Debug: ROUNDTABLE_ADD_SUBSCRIPTION=codex picks Codex; ROUNDTABLE_AUTOINSTALL=1 presses Install.
                 if ProcessInfo.processInfo.environment["ROUNDTABLE_ADD_SUBSCRIPTION"] == "codex" { provider = .codex }
+                if ProcessInfo.processInfo.environment["ROUNDTABLE_ADD_SUBSCRIPTION"] == "opencode" { provider = .opencode }
                 if ProcessInfo.processInfo.environment["ROUNDTABLE_AUTOINSTALL"] != nil {
                     Task {
                         try? await Task.sleep(for: .seconds(3))
@@ -82,6 +83,9 @@ struct AddSubscriptionSheet: View {
 
             ToolSetup(provider: provider)
 
+            if provider == .opencode {
+                openCodeSetup
+            } else {
             Text("You'll sign in with the account in your browser. The subscription is named by that account's email, "
                  + "so names stay free for your agents.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -112,6 +116,55 @@ struct AddSubscriptionSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!toolReady)
             }
+            }
+        }
+    }
+
+    /// OpenCode has no sign-in of its own: it uses the Mac's OpenCode setup, with whatever providers
+    /// (keys or sign-ins) have been connected in it.
+    @ViewBuilder
+    private var openCodeSetup: some View {
+        let found = existing.first { $0.0 == .opencode }
+        if store.accounts.contains(where: { $0.provider == .opencode }) {
+            Text("OpenCode is already added. Its agents can use any provider connected in OpenCode.")
+                .font(.callout).foregroundStyle(.secondary)
+        } else if toolReady, let (_, who) = found {
+            GroupBox {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("OpenCode is set up on this Mac").fontWeight(.medium)
+                        Text("\(who) connected").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Use It") {
+                        store.importDefaultAccount(.opencode, label: "OpenCode")
+                        doneTitle = "OpenCode"
+                        step = .done
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(4)
+            }
+            Text("Agents pick any model from those providers. Add more providers in OpenCode at any time.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else if toolReady {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Connect at least one provider in OpenCode first: an API key or a sign-in, such as OpenRouter, "
+                     + "Anthropic or OpenAI.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Connect a Provider in Terminal") {
+                        store.signIn(Account(provider: .opencode, label: "OpenCode",
+                                             configDir: Provider.opencode.defaultConfigDir, usesDefaultConfig: true))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Check Again") { Task { existing = await store.detectExistingLogins() } }
+                }
+            }
+        }
+        HStack {
+            Spacer()
+            Button("Cancel", role: .cancel) { dismiss() }
         }
     }
 
@@ -253,6 +306,18 @@ struct AddSubscriptionSheet: View {
 }
 
 extension Provider {
-    var symbol: String { self == .claude ? "sparkle" : "chevron.left.forwardslash.chevron.right" }
-    var planHint: String { self == .claude ? "Pro or Max plan" : "ChatGPT plan" }
+    var symbol: String {
+        switch self {
+        case .claude: "sparkle"
+        case .codex: "chevron.left.forwardslash.chevron.right"
+        case .opencode: "square.stack.3d.up"
+        }
+    }
+    var planHint: String {
+        switch self {
+        case .claude: "Pro or Max plan"
+        case .codex: "ChatGPT plan"
+        case .opencode: "Many providers"
+        }
+    }
 }

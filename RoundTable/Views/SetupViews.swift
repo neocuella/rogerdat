@@ -226,7 +226,8 @@ struct DispatchSettingsView: View {
                     })
                 ) {
                     Text("Off (on-device only)").tag(UUID?.none)
-                    ForEach(store.accounts) { account in
+                    // The brain runs on Claude or Codex; OpenCode subscriptions are for agents.
+                    ForEach(store.accounts.filter { $0.provider != .opencode }) { account in
                         Text("\(account.label) (\(account.provider.displayName))").tag(Optional(account.id))
                     }
                 }

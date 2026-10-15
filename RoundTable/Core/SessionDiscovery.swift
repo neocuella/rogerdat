@@ -6,6 +6,7 @@ nonisolated enum SessionDiscovery {
         switch account.provider {
         case .claude: claudeThreads(configDir: account.configDir, projectPath: projectPath)
         case .codex: codexThreads(codexHome: account.configDir, projectPath: projectPath)
+        case .opencode: OpenCode.threads(projectPath: projectPath)
         }
     }
 

@@ -29,7 +29,7 @@ nonisolated enum Shell {
         if let home = toolsHome { return "\(home)/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin" }
         #endif
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let extras = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
+        let extras = ["\(home)/.local/bin", "\(home)/.claude/local", "\(home)/.opencode/bin", "/opt/homebrew/bin", "/usr/local/bin"]
         var dirs = loginPATH.split(separator: ":").map(String.init)
         for dir in extras where !dirs.contains(dir) { dirs.append(dir) }
         return dirs.joined(separator: ":")
@@ -69,7 +69,8 @@ nonisolated enum Shell {
               || key == "AI_AGENT" || key == "BAGGAGE" || key.hasPrefix("__CF"))
         }
         env["PATH"] = searchPATH
-        if !account.usesDefaultConfig {
+        // OpenCode always runs on the Mac's own setup (it holds all its providers in one place).
+        if !account.usesDefaultConfig, account.provider != .opencode {
             env[account.provider.configEnvKey] = account.configDir
         }
         return env

@@ -3,8 +3,20 @@ import SwiftUI
 
 extension Provider {
     /// The command-line tool behind the subscription.
-    var toolName: String { self == .claude ? "Claude Code" : "Codex CLI" }
-    var company: String { self == .claude ? "Anthropic" : "OpenAI" }
+    var toolName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex CLI"
+        case .opencode: "OpenCode"
+        }
+    }
+    var company: String {
+        switch self {
+        case .claude: "Anthropic"
+        case .codex: "OpenAI"
+        case .opencode: "OpenCode"
+        }
+    }
 }
 
 /// Shown while adding a subscription when its tool isn't on this Mac: one button installs it,
@@ -128,7 +140,8 @@ struct ToolStatusRow: View {
         case .failed(let message): message.components(separatedBy: "\n").first ?? message
         case .installed(let version):
             (version.isEmpty ? "Installed" : "Version \(version)")
-                + (provider == .claude ? " · updates itself" : (tools.codexUpdate == nil ? " · up to date" : ""))
+                + (provider == .claude ? " · updates itself"
+                   : provider == .codex ? (tools.codexUpdate == nil ? " · up to date" : "") : "")
         }
     }
 }

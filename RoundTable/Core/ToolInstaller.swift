@@ -27,6 +27,7 @@ final class ToolInstaller {
         switch provider {
         case .claude: "curl -fsSL https://claude.ai/install.sh | bash"
         case .codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+        case .opencode: "curl -fsSL https://opencode.ai/install | bash"
         }
     }
 
@@ -74,6 +75,7 @@ final class ToolInstaller {
         let (url, shell) = switch provider {
         case .claude: ("https://claude.ai/install.sh", "/bin/bash")
         case .codex: ("https://chatgpt.com/codex/install.sh", "/bin/sh")
+        case .opencode: (OpenCode.installer, "/bin/bash")
         }
         // Fetch first, then run: a failed download stops here instead of running half a script.
         let script = """

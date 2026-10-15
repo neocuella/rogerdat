@@ -15,6 +15,7 @@ nonisolated enum HistoryLoader {
         switch account.provider {
         case .claude: claude(configDir: account.configDir, sessionID: sessionID)
         case .codex: codex(codexHome: account.configDir, sessionID: sessionID)
+        case .opencode: OpenCode.history(sessionID: sessionID)
         }
     }
 

@@ -2,15 +2,33 @@ import Foundation
 
 nonisolated enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
     case claude, codex
+    /// OpenCode: one setup holding many providers (each with its own key or sign-in), models as provider/model.
+    case opencode
 
     var id: String { rawValue }
-    var displayName: String { self == .claude ? "Claude" : "Codex" }
+    var displayName: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .opencode: "OpenCode"
+        }
+    }
     var binaryName: String { rawValue }
-    /// Env var that points the CLI at an isolated config/auth directory.
-    var configEnvKey: String { self == .claude ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME" }
+    /// Env var that points the CLI at an isolated config/auth directory. (OpenCode always uses the Mac's own setup.)
+    var configEnvKey: String {
+        switch self {
+        case .claude: "CLAUDE_CONFIG_DIR"
+        case .codex: "CODEX_HOME"
+        case .opencode: "XDG_DATA_HOME"
+        }
+    }
     var defaultConfigDir: String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return self == .claude ? "\(home)/.claude" : "\(home)/.codex"
+        switch self {
+        case .claude: return "\(home)/.claude"
+        case .codex: return "\(home)/.codex"
+        case .opencode: return "\(home)/.local/share/opencode"
+        }
     }
 }
 

@@ -7,6 +7,7 @@ nonisolated enum AccountIdentity {
         switch account.provider {
         case .codex: codexEmail(home: account.configDir)
         case .claude: claudeEmail(configDir: account.configDir, isDefault: account.usesDefaultConfig)
+        case .opencode: nil   // a setup of many providers, not one account
         }
     }
 

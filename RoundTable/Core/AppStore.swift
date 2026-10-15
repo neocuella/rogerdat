@@ -136,7 +136,8 @@ final class AppStore {
     /// Registers the CLI's existing default login (~/.claude or ~/.codex) if not already added.
     func importDefaultAccount(_ provider: Provider, label: String) {
         guard !accounts.contains(where: { $0.provider == provider && $0.usesDefaultConfig }) else { return }
-        let account = Account(provider: provider, label: label,
+        // OpenCode is a setup of many providers, not one account email: it's simply "OpenCode".
+        let account = Account(provider: provider, label: provider == .opencode ? "OpenCode" : label,
                               configDir: provider.defaultConfigDir, usesDefaultConfig: true)
         accounts.append(account)
         save()
@@ -152,7 +153,11 @@ final class AppStore {
 
     func signIn(_ account: Account) {
         let exe = Shell.resolve(account.provider.binaryName).map(Shell.quote) ?? account.provider.binaryName
-        let command = account.provider == .claude ? "\(exe) auth login" : "\(exe) login"
+        let command = switch account.provider {
+        case .claude: "\(exe) auth login"
+        case .codex: "\(exe) login"
+        case .opencode: "\(exe) providers login"   // pick a provider and add its key or sign in
+        }
         do {
             try Shell.openInTerminal(
                 command: "\(command); echo; echo 'Done. Return to Round Table and press Check.'",
@@ -205,6 +210,10 @@ final class AppStore {
             let r = await Shell.run(exe, ["login", "status"], env: env)
             let text = (r.stdout + r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
             return r.status == 0 && text.localizedCaseInsensitiveContains("logged in") ? .signedIn(text) : .signedOut
+        case .opencode:
+            // Connected once it has at least one provider (a key or sign-in) to run models on.
+            guard let count = await OpenCode.connectedProviders() else { return .error("Couldn't read OpenCode's providers") }
+            return count > 0 ? .signedIn("\(count) provider\(count == 1 ? "" : "s")") : .signedOut
         }
     }
 

@@ -1,6 +1,6 @@
 # Round Table
 
-Native macOS app that runs many Claude Code and Codex agents at once, across several subscriptions, and lets you direct them by voice. See SPEC.md for the design.
+Native macOS app that runs many Claude Code, Codex and OpenCode agents at once, across several subscriptions, and lets you direct them by voice. See SPEC.md for the design.
 
 ## Build and run
 
@@ -22,7 +22,7 @@ Or open `RoundTable.xcodeproj` in Xcode and press Run. `RoundTable.xcodeproj` is
 
 ## How it's organized
 
-- **Subscription**: one of your Claude or Codex plans. Named by the email you sign in with; agents run on it and use its limits.
+- **Subscription**: one of your Claude or Codex plans, named by the email you sign in with; agents run on it and use its limits. Or your OpenCode setup: one subscription with every provider connected in OpenCode, models picked as provider/model.
 - **Project**: a folder on your Mac that agents work in.
 - **Agent**: one CLI thread on one subscription, working in one project. You name agents; that name is what you say to Dispatch.
 

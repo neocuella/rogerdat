@@ -327,7 +327,7 @@ private struct SubscriptionSidebarRow: View {
                 Text(account.label).lineLimit(1).truncationMode(.middle)
                 if store.usage[account.id] != nil {
                     UsageMeter(accountID: account.id)
-                } else {
+                } else if account.provider.displayName != account.label {
                     Text(account.provider.displayName).font(.caption).foregroundStyle(.secondary)
                 }
             }
