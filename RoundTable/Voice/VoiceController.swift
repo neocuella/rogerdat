@@ -289,7 +289,9 @@ final class VoiceController {
 
     /// Right Option or the mouse button (on the talk key) is physically down right now.
     private static var talkKeyIsDown: Bool {
-        CGEventSource.keyState(.combinedSessionState, key: 61) || NSEvent.pressedMouseButtons & 1 != 0
+        // The modifier state itself: reading the key's state directly needs input-monitoring access, and
+        // without it reads "up" while the key is held.
+        NSEvent.modifierFlags.contains(.option) || NSEvent.pressedMouseButtons & 1 != 0
     }
 
     private var isError: Bool { if case .error = phase { true } else { false } }

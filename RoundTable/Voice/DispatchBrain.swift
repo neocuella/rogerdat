@@ -40,7 +40,7 @@ final class DispatchBrain {
         CHIEF SAID: "\(text)"
 
         Answer with JSON only:
-        {"say": "<what Dispatch says back, radio style, at most 20 words>",
+        {"say": "<what Dispatch says back, radio style, at most 20 words; up to 40 when explaining how to use Round Table>",
          "actions": [{"type": "send|open|close|stop|status", "agents": ["Name"], "message": "<for send only>"}]}
         """
         guard let raw = await ask(prompt), let json = Self.firstJSONObject(in: raw) else { return nil }
@@ -94,8 +94,10 @@ final class DispatchBrain {
     - In "say", acknowledge briefly and name who got it; don't repeat the task back (the Chief just said it). \
     Vary your wording, e.g. "Roger, Chief. Leo's rolling." or "10-4. Ana and Rick have it."
     - Only use agent names from the board. If unsure who is meant, ask in "say" and take no action.
+    - When the Chief asks how to do something in Round Table, answer from the guide below in "say": the steps     in plain spoken words, at most 40 words, no actions. If the guide doesn't cover it, say you're not sure     rather than guessing.
     - Always answer with a single JSON object, nothing else.
-    """
+
+    """ + AppGuide.text
 
     private var process: BrainProcess?
     var onStateChange: (BrainProcess.State) -> Void = { _ in }

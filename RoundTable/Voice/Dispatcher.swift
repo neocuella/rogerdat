@@ -53,11 +53,14 @@ final class Dispatcher {
                 ? "Loud and clear, Chief. No units on the board yet. Create an agent and I'll dispatch it."
                 : Radio.loudAndClear)
         }
-        if roster.isEmpty {
+        // No agents yet: the brain can still explain how to set things up.
+        if roster.isEmpty && !brain.isAvailable {
             return Outcome(reply: "Copy, Chief, but there are no units on the board yet. Create an agent first.")
         }
         // 1. Command phrases: instant. 2. The brain thread, if set up. 3. Apple's on-device model.
-        if let parsed = DispatchParser.parse(text, roster: roster) {
+        // Questions about the app ("how do I add a subscription?") go to the brain, which has the guide.
+        let asksHow = text.range(of: #"^(how|where|what|can i|is there)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        if !asksHow, let parsed = DispatchParser.parse(text, roster: roster) {
             route = .phrase
             actions = parsed
             return perform(parsed)
@@ -70,6 +73,9 @@ final class Dispatcher {
             // The brain's own words, unless it only asked for status (then the real-state report is better).
             if !reply.say.isEmpty && !(onlyStatus && !reply.actions.isEmpty) { outcome.reply = reply.say }
             return outcome
+        }
+        if asksHow, !brain.isAvailable {
+            return Outcome(reply: "Copy, Chief. To answer questions about the app, turn on my brain in Dispatch settings.")
         }
         if let action = await classify(text, roster: roster) {
             route = .onDevice

@@ -28,6 +28,7 @@
 		629E1649B013E80DA2596097 /* HistoryLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D1296AE5AFA67B2D7B82D3 /* HistoryLoader.swift */; };
 		64EB6D6A802C86E1300F68AD /* DepartureMono-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 84ED119414B094F8359544AE /* DepartureMono-LICENSE.txt */; };
 		6C9381D7FD640F49080307CB /* ModelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51450ECF5C916D14956FA10 /* ModelCatalog.swift */; };
+		6FA339926888E01B2E1C9C0B /* AppGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD6A3A023308CE5027EF98C /* AppGuide.swift */; };
 		70A9A1FD5E964BE87E7C6EDD /* SetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8ABC38A73D9ACCC05CAF6E /* SetupViews.swift */; };
 		7524F80C4E5CFE57621370AC /* UsageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F72268CB16FD22F151AA2B9B /* UsageViews.swift */; };
 		7872AC440F8B106425DD2B48 /* SessionDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC2B6AA88243C2D51FDAB69 /* SessionDiscovery.swift */; };
@@ -113,6 +114,7 @@
 		F2259CFE5409A1497739109B /* Hardware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hardware.swift; sourceTree = "<group>"; };
 		F4DD6497C66E4E9890856AA8 /* FloatingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingBar.swift; sourceTree = "<group>"; };
 		F72268CB16FD22F151AA2B9B /* UsageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageViews.swift; sourceTree = "<group>"; };
+		FBD6A3A023308CE5027EF98C /* AppGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGuide.swift; sourceTree = "<group>"; };
 		FEBF962C053DE5FCA3BCBB00 /* ImageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViews.swift; sourceTree = "<group>"; };
 		FF8B9D1E48484BA2C230DF96 /* DispatchVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchVoice.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -180,6 +182,7 @@
 		2DF1CA5CDDB4CD50768CDE25 /* Voice */ = {
 			isa = PBXGroup;
 			children = (
+				FBD6A3A023308CE5027EF98C /* AppGuide.swift */,
 				1877F190204752F987D51C88 /* BrainProcess.swift */,
 				B9D690F88F94437FD3A0DBD2 /* DispatchBrain.swift */,
 				905C0534AB5758433AC5BC17 /* Dispatcher.swift */,
@@ -312,6 +315,7 @@
 				02CF0A35CDFA0B1EFE35F23E /* AgentFormParts.swift in Sources */,
 				A70511CB615F9086EC9D1F3A /* AgentRuntime.swift in Sources */,
 				C0AA8D2758C5A8799D0F99BB /* AppDelegate.swift in Sources */,
+				6FA339926888E01B2E1C9C0B /* AppGuide.swift in Sources */,
 				9799775FCACA92D43C8FA9EF /* AppStore.swift in Sources */,
 				7BB31BC59DC0ECB350188899 /* BrainProcess.swift in Sources */,
 				5D0B88F8B351F1614F3DDEC0 /* CRT.metal in Sources */,
