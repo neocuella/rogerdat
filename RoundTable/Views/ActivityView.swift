@@ -53,9 +53,13 @@ struct ActivityView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
+            // Clicking around the cards goes back to Dispatch.
+            .background { Color.clear.contentShape(.rect).onTapGesture { store.clearSelection() } }
         }
         .scrollEdgeEffectStyle(.soft, for: .all)
-        .safeAreaBar(edge: .bottom) { FloatingBar(agentID: nil) }
+        // The same radio console as the board: Dispatch, or the agent picked with Answer.
+        .safeAreaBar(edge: .bottom) { DispatchConsole() }
+        .onDisappear { store.clearSelection() }
         .navigationTitle("Activity")
         .navigationSubtitle(subtitle)
         .animation(.smooth, value: waiting.map(\.id))
@@ -81,13 +85,12 @@ struct ActivityView: View {
     }
 }
 
-/// A waiting agent, answerable in place: question with a reply field, permission request with
+/// A waiting agent: a question answered through the console (Answer tunes it to the agent), a permission request with
 /// Allow buttons, or a problem with a link to the conversation.
 private struct AttentionCard: View {
     @Environment(AppStore.self) private var store
     var agent: AgentConfig
     var open: () -> Void
-    @State private var reply = ""
 
     var body: some View {
         let rt = store.runtime(for: agent.id)
@@ -117,26 +120,24 @@ private struct AttentionCard: View {
                 }
             } else if rt.status == .needsYou {
                 if !rt.lastAgentMessage.isEmpty {
-                    Text(rt.lastAgentMessage)
+                    // Formatted like the cards: headings, links and lists without their Markdown marks.
+                    MarkdownInline.text(TailLine.compact(rt.lastAgentMessage))
                         .font(.callout)
                         .lineLimit(5)
-                        .textSelection(.enabled)
                 }
+                // Answered in the console below, like any agent selected on the board.
                 HStack {
-                    TextField("Answer \(agent.name)…", text: $reply, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .lineLimit(1...4)
-                        .onSubmit(send)
-                    Button(action: send) { Image(systemName: "arrow.up") }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.circle)
-                        .tint(agent.color)
-                        .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if selected {
+                        Label("Type your answer in the console below", systemImage: "arrow.down")
+                            .font(.caption).foregroundStyle(Phosphor.lit)
+                    }
+                    Spacer()
+                    Button(selected ? "Cancel" : "Answer") {
+                        if selected { store.clearSelection() } else { store.selectedAgentID = agent.id }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(selected ? .secondary : .accentColor)
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 4)
-                .padding(.vertical, 4)
-                .background(.background.opacity(0.6), in: .capsule)
             } else if rt.status == .interrupted {
                 HStack {
                     Text("\(agent.name) was in the middle of a task when Round Table closed.")
@@ -160,8 +161,13 @@ private struct AttentionCard: View {
         .padding(16)
         // Neutral on purpose: the colored status label under the name already carries the status.
         .background(Color.secondary.opacity(0.07), in: .rect(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.secondary.opacity(0.15)))
+        .overlay(RoundedRectangle(cornerRadius: 16)
+            .strokeBorder(selected ? Phosphor.lit : Color.secondary.opacity(0.15), lineWidth: selected ? 1.5 : 1))
+        .shadow(color: selected ? Phosphor.lit.opacity(0.35) : .clear, radius: 5)
+        .animation(.smooth(duration: 0.18), value: selected)
     }
+
+    private var selected: Bool { store.selectedAgentID == agent.id }
 
     private func headline(_ rt: AgentRuntime) -> String {
         if !rt.pendingDenials.isEmpty { return "Needs permission" }
@@ -174,12 +180,6 @@ private struct AttentionCard: View {
         }
     }
 
-    private func send() {
-        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        store.runtime(for: agent.id).send(text)
-        reply = ""
-    }
 }
 
 private struct ActivityRow: View {

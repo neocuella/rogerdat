@@ -332,6 +332,7 @@ struct DispatchConsole: View {
         .environment(\.colorScheme, .dark)
         .onAppear { voice.barsOnScreen += 1 }
         .onChange(of: store.selectedSlot) { if agentID == nil, store.selectedSlot != nil { focusToken += 1 } }
+        .onChange(of: store.selectedAgentID) { if agentID == nil, store.selectedAgentID != nil { focusToken += 1 } }
         .onDisappear { voice.barsOnScreen -= 1 }
     }
 

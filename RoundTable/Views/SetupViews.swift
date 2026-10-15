@@ -11,7 +11,7 @@ struct AccountsView: View {
 
     var body: some View {
         List {
-            SetupIntro(text: "A subscription is one of your Claude or Codex plans. Agents run on a subscription and use its limits; several agents can share one.")
+            SetupIntro(text: "A subscription is one of your Claude or Codex plans. Agents run on a subscription and use its limits; several agents can share one.").listRowSeparator(.hidden)
             if store.accounts.isEmpty {
                 ContentUnavailableView {
                     Label("No subscriptions yet", systemImage: "person.crop.circle.badge.plus")
@@ -26,6 +26,9 @@ struct AccountsView: View {
                            onSignIn: { reconnect = account },
                            onRemove: { pendingRemoval = account },
                            onNewAgent: { newAgentRequest = NewAgentRequest(project: nil, account: account.id) })
+                    // macOS aligns the divider with the row's text, which here is the "Connected" label,
+                    // leaving a stray half line; the rows' spacing separates them well enough.
+                    .listRowSeparator(.hidden)
             }
             // The tool each listed subscription runs through: version, and Install or Update when needed.
             let providers = Provider.allCases.filter { p in

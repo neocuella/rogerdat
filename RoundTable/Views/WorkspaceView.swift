@@ -316,7 +316,7 @@ struct AgentCard: View {
 }
 
 /// One compact line in a card's tail.
-private struct TailLine: View {
+struct TailLine: View {
     var item: TranscriptItem
     var tint: Color
 
