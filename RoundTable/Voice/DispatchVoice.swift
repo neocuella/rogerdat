@@ -25,17 +25,33 @@
         synthesizer.delegate = self
     }
 
+    /// The chosen voice (Dispatch settings); nil or no longer installed falls back to the best one.
+    var voiceID: String?
+    /// A multiple of the voice's natural pace (Dispatch settings).
+    var speed = DispatchSettings.defaultVoiceSpeed
+
+    private var voice: AVSpeechSynthesisVoice? {
+        voiceID.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? Self.bestVoice
+    }
+
     /// The best installed English voice: premium, then enhanced, then the default.
-    private lazy var voice: AVSpeechSynthesisVoice? = {
+    static var bestVoice: AVSpeechSynthesisVoice? {
         let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en-US") }
         return english.first { $0.quality == .premium } ?? english.first { $0.quality == .enhanced }
             ?? AVSpeechSynthesisVoice(language: "en-US")
-    }()
+    }
+
+    /// Natural-sounding voices worth offering: premium and enhanced, English first.
+    static var goodVoices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.quality != .default }
+            .sorted { ($0.language.hasPrefix("en") ? 0 : 1, $0.name) < ($1.language.hasPrefix("en") ? 0 : 1, $1.name) }
+    }
 
     private func utterance(_ text: String) -> AVSpeechUtterance {
         let u = AVSpeechUtterance(string: text)
         u.voice = voice
-        u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.08
+        u.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(speed))
         return u
     }
 
@@ -97,7 +113,7 @@
     private func playRadio(_ speech: [AVAudioPCMBuffer]) async {
         setUpEngine()
         guard engineReady else { return }
-        let sequence = [Self.noise(seconds: 0.16, amplitude: 0.22, format: format)]
+        let sequence = [Self.noise(seconds: 0.16, amplitude: 0.16, format: format)]
             + speech
             + [Self.silence(seconds: 0.05, format: format),
                Self.beep(frequency: 1250, seconds: 0.11, format: format),
@@ -123,14 +139,16 @@
             return
         }
         distortion.loadFactoryPreset(.speechRadioTower)
-        distortion.wetDryMix = 22
-        // Walkie-talkie band: cut lows and highs, push the mids.
+        // Light grit: enough to sound like a radio, not so much that words smear.
+        distortion.wetDryMix = 8
+        // Walkie-talkie band: cut lows and highs, push the mids. The top stays above 4 kHz so
+        // consonants (s, t, f) survive and the words stay clear.
         let bands = eq.bands
-        bands[0].filterType = .highPass; bands[0].frequency = 380; bands[0].bypass = false
-        bands[1].filterType = .lowPass; bands[1].frequency = 3000; bands[1].bypass = false
-        bands[2].filterType = .parametric; bands[2].frequency = 1600; bands[2].bandwidth = 1.2
-        bands[2].gain = 6; bands[2].bypass = false
-        eq.globalGain = 4
+        bands[0].filterType = .highPass; bands[0].frequency = 300; bands[0].bypass = false
+        bands[1].filterType = .lowPass; bands[1].frequency = 4200; bands[1].bypass = false
+        bands[2].filterType = .parametric; bands[2].frequency = 2000; bands[2].bandwidth = 1.2
+        bands[2].gain = 3; bands[2].bypass = false
+        eq.globalGain = 3
         engine.attach(player)
         engine.attach(distortion)
         engine.attach(eq)

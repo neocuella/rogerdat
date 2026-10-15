@@ -124,6 +124,14 @@ nonisolated struct DispatchSettings: Codable, Hashable, Sendable {
     var brainSessionID: String?
     var radioEffect = true
     var announce: Announce = .important
+    /// The speech voice Dispatch talks with; nil picks the best installed English voice.
+    /// Optional so settings saved before it existed still load.
+    var voiceID: String?
+    /// Speaking speed as a multiple of the voice's natural pace; nil means the default.
+    var voiceSpeed: Double?
+
+    static let defaultVoiceSpeed = 1.04
+    var speed: Double { voiceSpeed ?? Self.defaultVoiceSpeed }
 }
 
 /// One line in the Activity feed.

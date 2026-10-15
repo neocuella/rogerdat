@@ -92,6 +92,7 @@ struct MainView: View {
             switch ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_SECTION"] {
             case "subscriptions": selection = store.accounts.first.map { .account($0.id) }
             case "projects": selection = store.projects.first.map { .project($0.id) }
+            case "dispatch": selection = .dispatch
             default: break
             }
             if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_OPEN"], let agent = store.agent(named: name) {

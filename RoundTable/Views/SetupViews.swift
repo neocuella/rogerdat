@@ -250,7 +250,35 @@ struct DispatchSettingsView: View {
                      + "with each request. A small, fast model keeps it quick and cheap.")
             }
 
-            Section("Voice") {
+            Section {
+                Picker("Voice", selection: Binding(
+                    get: { settings.voiceID }, set: { id in store.updateDispatch { $0.voiceID = id }; voice.testVoice() })
+                ) {
+                    Text("Automatic (\(DispatchVoice.bestVoice?.name ?? "default"))").tag(String?.none)
+                    ForEach(DispatchVoice.goodVoices, id: \.identifier) { v in
+                        Text("\(v.name) · \(Locale.current.localizedString(forIdentifier: v.language) ?? v.language)")
+                            .tag(Optional(v.identifier))
+                    }
+                }
+                LabeledContent("Speed") {
+                    HStack(spacing: 10) {
+                        // Plays the radio check on release, so each setting can be heard.
+                        Slider(value: Binding(get: { store.dispatchSettings.speed },
+                                              set: { v in store.updateDispatch { $0.voiceSpeed = (v * 100).rounded() / 100 } }),
+                               in: 0.75...1.25) { editing in   // centered on the natural pace
+                            if !editing { voice.testVoice() }
+                        }
+                        .frame(maxWidth: 220)
+                        Text(Self.speedLabel(store.dispatchSettings.speed))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 64, alignment: .trailing)
+                        Button("Reset") { store.updateDispatch { $0.voiceSpeed = nil }; voice.testVoice() }
+                            .buttonStyle(.borderless)
+                            .disabled(store.dispatchSettings.voiceSpeed == nil)
+                            .help("Back to \(Self.speedLabel(DispatchSettings.defaultVoiceSpeed))")
+                    }
+                }
                 Toggle("Walkie-talkie effect", isOn: Binding(
                     get: { settings.radioEffect }, set: { on in store.updateDispatch { $0.radioEffect = on } }))
                 HStack {
@@ -264,6 +292,20 @@ struct DispatchSettingsView: View {
                         Spacer()
                         Button("Allow in All Apps…") { voice.requestAccessibility() }
                     }
+                }
+            } header: {
+                Text("Voice")
+            } footer: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(DispatchVoice.goodVoices.isEmpty
+                         ? "Only basic voices are installed. Natural-sounding ones are a free download from Apple."
+                         : "Only natural-sounding (Enhanced and Premium) voices are listed. More are a free download from Apple.")
+                    Spacer()
+                    Button("Get Voices…") {
+                        // Spoken Content; voices download from its System voice menu → Manage Voices…
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent")!)
+                    }
+                    .help("Opens Spoken Content in System Settings. Choose System voice → Manage Voices…, then tick a Premium or Enhanced voice.")
                 }
             }
 
@@ -297,6 +339,14 @@ struct DispatchSettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Dispatch")
+    }
+}
+
+extension DispatchSettingsView {
+    /// "Normal", "+4%", "−10%": relative to the voice's natural pace.
+    static func speedLabel(_ speed: Double) -> String {
+        let percent = Int(((speed - 1) * 100).rounded())
+        return percent == 0 ? "Normal" : (percent > 0 ? "+\(percent)%" : "−\(-percent)%")
     }
 }
 

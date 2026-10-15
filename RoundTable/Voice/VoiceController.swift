@@ -137,9 +137,16 @@ final class VoiceController {
     /// Plays a sample line through the current voice settings (Dispatch settings screen).
     func testVoice() {
         Task {
-            voice.radio = store.dispatchSettings.radioEffect
+            applyVoiceSettings()
             await voice.speak("Dispatch to Chief. Radio check, how copy? Over.")
         }
+    }
+
+    /// The voice and radio effect chosen in Dispatch settings, applied before each line.
+    private func applyVoiceSettings() {
+        voice.radio = store.dispatchSettings.radioEffect
+        voice.voiceID = store.dispatchSettings.voiceID
+        voice.speed = store.dispatchSettings.speed
     }
 
     func resetBrainThread() { dispatcher.brain.forgetThread() }
@@ -172,7 +179,7 @@ final class VoiceController {
             highlighted = [id]
             phase = .replying
             show()
-            voice.radio = store.dispatchSettings.radioEffect
+            applyVoiceSettings()
             await voice.speak(text)
             guard phase == .replying else { return }   // the Chief started talking meanwhile
             phase = .idle
@@ -215,6 +222,7 @@ final class VoiceController {
             if text.isEmpty {
                 reply = "10-9, Chief? Didn't catch that."
                 phase = .replying
+                applyVoiceSettings()
                 await voice.speak(reply)
                 scheduleHide(after: 1.2)
                 return
@@ -224,7 +232,7 @@ final class VoiceController {
             action = outcome.action
             if !outcome.targets.isEmpty { highlighted = Set(outcome.targets) }
             phase = .replying
-            voice.radio = store.dispatchSettings.radioEffect
+            applyVoiceSettings()
             await voice.speak(outcome.reply)
             scheduleHide(after: 1.5)
         }
