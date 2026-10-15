@@ -6,6 +6,19 @@ struct AgentDetailView: View {
     /// Set when shown expanded from the workspace grid: adds a back button (and Esc) to return.
     var onBack: (() -> Void)?
     @State private var showFiles = false
+    /// The conversation's top is in view.
+    @State private var atTop = false
+    /// How much the Chief has kept scrolling up while already at the top, in points.
+    @State private var pull: CGFloat = 0
+    /// Pulled far enough: stopping (letting go of the trackpad, pausing the wheel) loads earlier messages.
+    @State private var armed = false
+    @State private var scrollMonitor: Any?
+    /// Just arrived at the top: the rest of that scroll (wheel momentum) doesn't count until a short pause.
+    @State private var pullBlocked = true
+    @State private var pullGeneration = 0
+
+    /// How much to keep scrolling up past the top to load earlier messages.
+    private static let pullDistance: CGFloat = 220
 
     init(agentID: UUID, onBack: (() -> Void)? = nil) {
         self.agentID = agentID
@@ -90,7 +103,14 @@ struct AgentDetailView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if rt.transcript.isEmpty {
+                    // Earlier parts of the thread: pull past the top (like pull-to-refresh) and let go, or click.
+                    if rt.hasOlderHistory {
+                        PullToLoad(progress: min(1, pull / Self.pullDistance), armed: armed,
+                                   loading: rt.loadingOlderHistory) { loadOlder(rt, proxy) }
+                            .frame(maxWidth: .infinity)
+                            .id("older")
+                    }
+                    if rt.transcript.isEmpty && !rt.hasOlderHistory {
                         emptyState(agent, rt.status)
                     }
                     // Only the conversation and what needs the Chief; tool steps live in the CLI ("Open in Terminal").
@@ -107,8 +127,67 @@ struct AgentDetailView: View {
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
             }
-            .onChange(of: rt.transcript.count) { scrollToEnd(proxy, rt) }
+            // Follows new messages at the end; earlier history added above doesn't move the view.
+            .onChange(of: rt.transcript.last?.id) { scrollToEnd(proxy, rt) }
+            // Reaching the top after having been away from it loads more (wheel, trackpad or scroll bar).
+            // Opening at the latest message doesn't count: the view starts away from the top.
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 2 } action: { _, top in
+                atTop = top
+                pull = 0
+                armed = false
+                pullBlocked = true
+            }
+            // Scrolling up while already at the top fills the pull; stopping with it full loads. Read from the
+            // scroll events themselves, so it works the same with a mouse wheel (which doesn't stretch past
+            // the top on a Mac) and a trackpad.
+            .onAppear { startPullMonitor(rt, proxy) }
+            .onDisappear { if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }; scrollMonitor = nil }
             .onChange(of: rt.status) { scrollToEnd(proxy, rt) }
+        }
+    }
+
+    private func startPullMonitor(_ rt: AgentRuntime, _ proxy: ScrollViewProxy) {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            MainActor.assumeIsolated {
+                guard atTop, rt.hasOlderHistory, !rt.loadingOlderHistory, event.window?.isKeyWindow == true else { return }
+                // Positive: toward the top. A wheel's line steps are scaled to points.
+                let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 12
+                guard delta != 0 else { return }
+                // Stopped scrolling: a short pause with no more events (or the trackpad released).
+                pullGeneration += 1
+                let generation = pullGeneration
+                if pullBlocked {
+                    // Swallow the scroll that reached the top; a new one after a pause starts the pull.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if generation == pullGeneration { pullBlocked = false }
+                    }
+                    return
+                }
+                if delta < 0 { pull = 0; armed = false; return }
+                pull += delta
+                if pull >= Self.pullDistance { armed = true }
+                let released = event.phase == .ended || event.momentumPhase == .ended
+                Task {
+                    if !released { try? await Task.sleep(for: .milliseconds(350)) }
+                    guard generation == pullGeneration || released else { return }
+                    if armed { loadOlder(rt, proxy) }
+                    pull = 0
+                    armed = false
+                }
+            }
+            return event
+        }
+    }
+
+    /// Adds the next earlier batch above, keeping the message that was at the top in place.
+    private func loadOlder(_ rt: AgentRuntime, _ proxy: ScrollViewProxy) {
+        guard rt.hasOlderHistory, !rt.loadingOlderHistory else { return }
+        let anchor = rt.transcript.first(where: \.isConversation)?.id
+        Task {
+            await rt.loadOlderHistory()
+            if let anchor { proxy.scrollTo(anchor, anchor: .top) }
         }
     }
 
@@ -237,5 +316,45 @@ struct WorkingLine: View {
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.smooth, value: step)
+    }
+}
+
+/// The top of a conversation with earlier history: an arrow in a ring that fills as the conversation is
+/// pulled past its top, turning green when letting go will load. Clicking it loads too.
+private struct PullToLoad: View {
+    var progress: CGFloat
+    var armed: Bool
+    var loading: Bool
+    var load: () -> Void
+
+    var body: some View {
+        Button(action: load) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 2)
+                    Circle().trim(from: 0, to: loading ? 0.25 : progress)
+                        .stroke(armed ? Phosphor.lit : Color.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    if loading {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.up").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(armed ? Phosphor.lit : Color.secondary)
+                            .rotationEffect(.degrees(armed ? 180 : 0))
+                    }
+                }
+                .frame(width: 18, height: 18)
+                Text(loading ? "Loading earlier messages…"
+                     : armed ? "Release to load earlier messages" : "Keep scrolling up to load earlier messages")
+                    .font(.caption)
+                    .foregroundStyle(armed ? Phosphor.lit : .secondary)
+            }
+            .padding(.vertical, 6)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .help("Pull past the top, or click, to load earlier messages")
+        .animation(.smooth(duration: 0.15), value: armed)
     }
 }

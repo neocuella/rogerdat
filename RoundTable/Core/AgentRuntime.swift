@@ -84,6 +84,22 @@ final class AgentRuntime {
     @ObservationIgnored private var oneTimeRules: [String] = []
     @ObservationIgnored private var relaunchBeforeNextTurn = false
     @ObservationIgnored private var historyRequested = false
+    /// Saved history not shown yet, newest first: the rest of the current thread, then earlier threads.
+    @ObservationIgnored private var olderHistory: [HistorySource] = []
+    /// An earlier page is being read (shown as "Loading" at the top of the conversation).
+    private(set) var loadingOlderHistory = false
+    @ObservationIgnored private var olderHistoryRequestedAgain = false
+    /// There's earlier saved history to load when the conversation is scrolled to the top.
+    var hasOlderHistory = false
+
+    private struct HistorySource {
+        var account: Account
+        var sessionID: String
+        /// Shown below this thread's history when it's an earlier subscription's thread.
+        var divider: String?
+        var cursor: HistoryLoader.Cursor?
+        var started = false
+    }
 
     @ObservationIgnored private var restoredMessage = ""
 
@@ -263,32 +279,68 @@ final class AgentRuntime {
     }
 
     /// Rebuilds the conversation from the CLI's own saved thread, so history survives restarts and
-    /// threads started elsewhere (Terminal, desktop app) show their full past.
+    /// threads started elsewhere (Terminal, desktop app) show their past. Only the latest part is read
+    /// here; earlier parts load as the conversation is scrolled up (`loadOlderHistory`).
     func loadHistoryIfNeeded() {
         guard !historyRequested, let store, let agent = store.agent(agentID) else { return }
-        // Earlier subscriptions' threads first (if the agent moved), then the current one.
-        var sources: [(Account, String, String?)] = []
-        for previous in agent.previousThreads ?? [] {
+        // Newest first: the current thread, then earlier subscriptions' threads (if the agent moved).
+        var queue: [HistorySource] = []
+        if let sid = agent.sessionID, let account = store.account(agent.accountID) {
+            queue.append(HistorySource(account: account, sessionID: sid, divider: nil))
+        }
+        for previous in (agent.previousThreads ?? []).reversed() {
             if let account = store.account(previous.accountID) {
-                sources.append((account, previous.sessionID, "Moved from \(previous.accountLabel)"))
+                queue.append(HistorySource(account: account, sessionID: previous.sessionID,
+                                           divider: "Moved from \(previous.accountLabel)"))
             }
         }
-        if let sid = agent.sessionID, let account = store.account(agent.accountID) { sources.append((account, sid, nil)) }
-        guard !sources.isEmpty else { return }
+        guard !queue.isEmpty else { return }
         historyRequested = true
-        Task {
-            var items: [TranscriptItem] = []
-            var lastContext: ContextUsage?
-            for (account, sid, divider) in sources {
-                let history = await Task.detached { HistoryLoader.load(account: account, sessionID: sid) }.value
-                if divider == nil { lastContext = history.context }
-                items += history.items
-                if let divider, !items.isEmpty { items.append(TranscriptItem(kind: .notice, text: divider)) }
-                for file in history.changedFiles where !changedFiles.contains(file) { changedFiles.append(file) }
+        olderHistory = queue
+        hasOlderHistory = true
+        Task { await loadOlderHistory() }
+    }
+
+    /// Adds the next earlier part of saved history above the conversation: at least `minimumMessages`
+    /// messages (file pages can hold only a few when they're mostly tool output), or the rest if fewer.
+    func loadOlderHistory() async {
+        // Asked again mid-load (the top of the conversation is still in view): load the next page after this one.
+        guard !loadingOlderHistory else { olderHistoryRequestedAgain = true; return }
+        loadingOlderHistory = true
+        defer {
+            loadingOlderHistory = false
+            hasOlderHistory = !olderHistory.isEmpty
+            if olderHistoryRequestedAgain {
+                olderHistoryRequestedAgain = false
+                if hasOlderHistory { Task { await loadOlderHistory() } }
             }
-            guard !items.isEmpty else { return }
-            transcript = items + transcript
-            if context == nil, let last = lastContext { context = last }
+        }
+        let minimumMessages = 30
+        var collected: [TranscriptItem] = []
+        defer { if !collected.isEmpty { transcript = collected + transcript } }
+        while var source = olderHistory.first {
+            let account = source.account, sid = source.sessionID, cursor = source.cursor
+            let page = await Task.detached { HistoryLoader.load(account: account, sessionID: sid, before: cursor) }.value
+            var items = page.items
+            if !source.started {
+                source.started = true
+                if let divider = source.divider, !items.isEmpty {
+                    items.append(TranscriptItem(kind: .notice, text: divider))
+                }
+                if source.divider == nil {
+                    // The current thread's latest page: its context use and the files it changed.
+                    if context == nil, let last = page.context { context = last }
+                    for file in page.changedFiles where !changedFiles.contains(file) { changedFiles.append(file) }
+                }
+            }
+            if let more = page.more {
+                source.cursor = more
+                olderHistory[0] = source
+            } else {
+                olderHistory.removeFirst()
+            }
+            collected = items + collected
+            if collected.filter(\.isConversation).count >= minimumMessages { return }
         }
     }
 
@@ -451,6 +503,8 @@ final class AgentRuntime {
 
     private func append(_ item: TranscriptItem) {
         transcript.appendMergingThinking(item)
+        // A very long live session keeps the newest lines in memory; the CLI's saved thread keeps them all.
+        if transcript.count > 1500 { transcript.removeFirst(300) }
     }
 
     private func noteChangedFile(_ path: String?) {

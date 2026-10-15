@@ -136,6 +136,7 @@ struct AgentCard: View {
     @Environment(VoiceController.self) private var voice
     var agent: AgentConfig
     @State private var hovering = false
+    @State private var headerWidth: CGFloat = 0
     private static let tailLength = 60
 
     var body: some View {
@@ -187,18 +188,19 @@ struct AgentCard: View {
                         .fixedSize()
                 }
             }
-            ViewThatFits(in: .horizontal) {
+            // Narrower cards drop the plan pill first, then move the gauges under the name. Chosen from the
+            // card's width (measured on resize): trying each layout to see which fits re-measured them all
+            // on every timer tick and cost most of the app's CPU.
+            let oneRowWidth: CGFloat = rt.status == .working ? 620 : 560
+            if headerWidth >= oneRowWidth {
                 HStack(spacing: 8) { name; pill; gauges; Spacer(minLength: 6); words }
+            } else if headerWidth >= oneRowWidth - 140 {
                 HStack(spacing: 8) { name; gauges; Spacer(minLength: 6); words }
+            } else {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) { name; pill; Spacer(minLength: 6); words }
                     gauges
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) { name; Spacer(minLength: 6); words }
-                    gauges
-                }
-                HStack(spacing: 8) { name; Spacer(minLength: 6); words }
             }
             StatusLED(status: rt.status)
             Menu { menuItems(rt) } label: { Image(systemName: "ellipsis") }
@@ -208,6 +210,7 @@ struct AgentCard: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
         .contentShape(.rect)
         .onTapGesture(count: 2) { store.expandedAgentID = agent.id }
     }

@@ -7,21 +7,42 @@ nonisolated enum HistoryLoader {
         var changedFiles: [String] = []
         /// Context use at the end of the saved thread, when the files record it.
         var context: ContextUsage?
+        /// Where the earlier part of the thread is, when there's more than this page. nil: this is the start.
+        var more: Cursor?
+    }
+
+    /// The earlier part of a thread: lines already read but not shown yet, then the file before `fileEnd`.
+    struct Cursor: Sendable {
+        var fileEnd: UInt64?
+        var buffered: [TranscriptItem] = []
+        var isEmpty: Bool { buffered.isEmpty && (fileEnd ?? 0) == 0 }
     }
 
     static let maxItems = 400
+    /// How much of a thread file one page reads; threads can be over a gigabyte.
+    static let pageBytes = 6_000_000
 
-    static func load(account: Account, sessionID: String) -> History {
+    /// A page of a thread's history: the latest part (no cursor), or the part before `cursor`.
+    static func load(account: Account, sessionID: String, before cursor: Cursor? = nil) -> History {
+        // Lines already read and waiting come first.
+        if let cursor, !cursor.buffered.isEmpty {
+            var history = History(items: Array(cursor.buffered.suffix(maxItems)))
+            var rest = cursor
+            rest.buffered.removeLast(history.items.count)
+            history.more = rest.isEmpty ? nil : rest
+            return history
+        }
+        if let cursor, (cursor.fileEnd ?? 0) == 0 { return History() }
         switch account.provider {
-        case .claude: claude(configDir: account.configDir, sessionID: sessionID)
-        case .codex: codex(codexHome: account.configDir, sessionID: sessionID)
-        case .opencode: OpenCode.history(sessionID: sessionID)
+        case .claude: return claude(configDir: account.configDir, sessionID: sessionID, before: cursor?.fileEnd)
+        case .codex: return codex(codexHome: account.configDir, sessionID: sessionID, before: cursor?.fileEnd)
+        case .opencode: return paged(OpenCode.history(sessionID: sessionID), fileStart: nil, first: cursor == nil)
         }
     }
 
     // MARK: Claude: <config>/projects/<encoded cwd>/<session>.jsonl, same event shapes as stream-json
 
-    static func claude(configDir: String, sessionID: String) -> History {
+    static func claude(configDir: String, sessionID: String, before end: UInt64?) -> History {
         let projects = URL(fileURLWithPath: configDir).appendingPathComponent("projects")
         // Search every project folder: isolated (worktree) threads live under a different cwd.
         let dirs = (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
@@ -30,12 +51,13 @@ nonisolated enum HistoryLoader {
 
         var history = History()
         var toolIndex: [String: Int] = [:]
-        for obj in lines(file) {
+        let (objects, start) = lines(file, before: end)
+        for obj in objects {
             guard let message = obj["message"] as? [String: Any], obj["isMeta"] as? Bool != true else { continue }
             switch obj["type"] as? String {
             case "user":
                 if let text = message["content"] as? String {
-                    if !text.hasPrefix("<") { history.items.append(TranscriptItem(kind: .user, text: text)) }
+                    if !text.hasPrefix("<") || text.contains("_reply>") { if let item = userItem(text) { history.items.append(item) } }
                 } else if let blocks = message["content"] as? [[String: Any]] {
                     for block in blocks {
                         switch block["type"] as? String {
@@ -45,8 +67,9 @@ nonisolated enum HistoryLoader {
                                 history.items[i].failed = block["is_error"] as? Bool == true
                             }
                         case "text":
-                            if let text = block["text"] as? String, !text.hasPrefix("<") {
-                                history.items.append(TranscriptItem(kind: .user, text: text))
+                            if let text = block["text"] as? String, !text.hasPrefix("<") || text.contains("_reply>"),
+                               let item = userItem(text) {
+                                history.items.append(item)
                             }
                         default: break
                         }
@@ -80,19 +103,21 @@ nonisolated enum HistoryLoader {
             default: break
             }
         }
-        return trimmed(history)
+        return paged(history, fileStart: start, first: end == nil)
     }
 
     // MARK: Codex: <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-…-<session>.jsonl
 
-    static func codex(codexHome: String, sessionID: String) -> History {
+    static func codex(codexHome: String, sessionID: String, before end: UInt64?) -> History {
         guard let file = UsageParser.codexThreadFile(codexHome: codexHome, sessionID: sessionID),
               file.pathExtension == "jsonl" else {
-            return codexFromDatabase(codexHome: codexHome, sessionID: sessionID)
+            // Read whole from the database; earlier pages come from the buffer, so this is only the first.
+            return end == nil ? codexFromDatabase(codexHome: codexHome, sessionID: sessionID) : History()
         }
 
         var history = History()
-        for obj in lines(file) where obj["type"] as? String == "event_msg" {
+        let (objects, start) = lines(file, before: end)
+        for obj in objects where obj["type"] as? String == "event_msg" {
             guard let payload = obj["payload"] as? [String: Any] else { continue }
             switch payload["type"] as? String {
             case "item_completed":
@@ -101,13 +126,13 @@ nonisolated enum HistoryLoader {
                 if let context = UsageParser.codex(tokenCount: payload).1 { history.context = context }
             // Older Codex versions logged plain message events instead of items.
             case "user_message":
-                if let text = payload["message"] as? String { history.items.append(TranscriptItem(kind: .user, text: text)) }
+                if let text = payload["message"] as? String, let item = userItem(text) { history.items.append(item) }
             case "agent_message":
                 if let text = payload["message"] as? String { appendAssistant(text, to: &history) }
             default: break
             }
         }
-        return trimmed(history)
+        return paged(history, fileStart: start, first: end == nil)
     }
 
     /// History from Codex's database (threads whose files are compressed or gone). Items use the
@@ -120,7 +145,7 @@ nonisolated enum HistoryLoader {
             case "userMessage":
                 let text = (item["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { history.items.append(TranscriptItem(kind: .user, text: text)) }
+                if let item = userItem(text) { history.items.append(item) }
             case "agentMessage":
                 appendAssistant(item["text"] as? String ?? "", to: &history)
             case "imageGeneration":
@@ -139,7 +164,7 @@ nonisolated enum HistoryLoader {
                 break
             }
         }
-        return trimmed(history)
+        return paged(history, fileStart: nil, first: true)
     }
 
     private static func codexItem(_ item: [String: Any], into history: inout History) {
@@ -148,8 +173,7 @@ nonisolated enum HistoryLoader {
         }
         switch item["type"] as? String {
         case "UserMessage":
-            let t = text("content")
-            if !t.isEmpty { history.items.append(TranscriptItem(kind: .user, text: t)) }
+            if let item = userItem(text("content")) { history.items.append(item) }
         case "AgentMessage":
             appendAssistant(text("content"), to: &history)
         case "Reasoning":
@@ -180,26 +204,59 @@ nonisolated enum HistoryLoader {
 
     // MARK: Helpers
 
+    /// A user message as saved by the CLI or the desktop apps, turned into what the Chief actually said:
+    /// a picked answer to an agent's question becomes that answer (the question as its caption), and
+    /// context blocks the app attached automatically ("ambient" UI state) are dropped.
+    static func userItem(_ raw: String) -> TranscriptItem? {
+        var text = raw
+        var caption = ""
+        if let reply = text.firstMatch(of: /<send_user_message_question_reply>([\s\S]*?)<\/send_user_message_question_reply>/) {
+            let json = String(reply.1).trimmingCharacters(in: .whitespacesAndNewlines)
+            let answers = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]]) ?? []
+            let picked = answers.compactMap { $0["answer"] as? String }
+            let questions = answers.compactMap { $0["question"] as? String }
+            text = text.replacingCharacters(in: reply.range, with: picked.joined(separator: "\n"))
+            if !questions.isEmpty { caption = "Answer to: " + questions.joined(separator: " · ") }
+        }
+        // <something-context source="…">…</something-context>: supplied by the app, not typed by the Chief.
+        text = text.replacing(/<([a-z][a-z0-9_-]*-context)\b[^>]*>[\s\S]*?<\/\1>/, with: "")
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("## My request:") { text = String(text.dropFirst("## My request:".count)).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !text.isEmpty else { return nil }
+        return TranscriptItem(kind: .user, text: text, detail: caption)
+    }
+
     private static func appendAssistant(_ raw: String, to history: inout History) {
         let text = raw.replacingOccurrences(of: AgentRuntime.needsInputMarker, with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { history.items.append(TranscriptItem(kind: .assistant, text: text)) }
     }
 
-    private static func trimmed(_ history: History) -> History {
+    /// One page: at most `maxItems` lines, the rest (and the file before `fileStart`) left for scrolling up.
+    static func paged(_ history: History, fileStart: UInt64?, first: Bool) -> History {
         var h = history
         // A reply that embeds an image already shows it; drop the separate image item for the same file.
         let embedded = Set(h.items.filter { $0.kind == .assistant }.flatMap { ImagePaths.inMarkdown($0.text) }.map(ImagePaths.normalize))
         h.items.removeAll { $0.kind == .image && embedded.contains(ImagePaths.normalize($0.text)) }
-        if h.items.count > maxItems { h.items.removeFirst(h.items.count - maxItems) }
+        var older: [TranscriptItem] = []
+        if h.items.count > maxItems {
+            older = Array(h.items.prefix(h.items.count - maxItems))
+            h.items.removeFirst(older.count)
+        }
+        let more = Cursor(fileEnd: fileStart, buffered: older)
+        h.more = more.isEmpty ? nil : more
         // Divider between saved history and anything new in this session.
-        if !h.items.isEmpty { h.items.append(TranscriptItem(kind: .notice, text: "Saved history above")) }
+        if first, !h.items.isEmpty { h.items.append(TranscriptItem(kind: .notice, text: "Saved history above")) }
         return h
     }
 
-    /// The end of the thread file only: threads can be over a gigabyte, and the view shows the latest part.
-    private static func lines(_ url: URL) -> [[String: Any]] {
-        FileTail.jsonLines(url, maxBytes: 6_000_000)
+    /// One page of the thread file, ending at `end` (the file's end for the latest page), and where it began.
+    private static func lines(_ url: URL, before end: UInt64?) -> ([[String: Any]], UInt64) {
+        guard let (data, start) = FileTail.window(url, maxBytes: pageBytes, endingAt: end) else { return ([], 0) }
+        let objects = data.split(separator: UInt8(ascii: "\n")).compactMap {
+            try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any]
+        }
+        return (objects, start)
     }
 
     private static func clip(_ s: String, _ max: Int) -> String {

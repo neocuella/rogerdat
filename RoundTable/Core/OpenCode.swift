@@ -97,8 +97,7 @@ nonisolated enum OpenCode {
                 }
             }
         }
-        if history.items.count > HistoryLoader.maxItems { history.items = Array(history.items.suffix(HistoryLoader.maxItems)) }
-        return history
+        return history   // paged (and kept for scrolling up) by HistoryLoader
     }
 
     // MARK: Tools

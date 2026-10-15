@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: Theme
@@ -41,12 +42,56 @@ struct StatusDot: View {
 
     var body: some View {
         let color = status == .working ? tint : (status == .idle ? Color.secondary.opacity(0.45) : status.color)
-        Circle()
-            .fill(color)
+        // The pulse is a Core Animation loop: a SwiftUI repeating animation redrew every frame (several dots
+        // while agents work cost about a quarter of the app's CPU).
+        PulsingDot(color: NSColor(color), pulsing: status == .working || status == .needsYou)
             .frame(width: size, height: size)
-            .phaseAnimator(status == .working || status == .needsYou ? [1.0, 0.3] : [1.0]) { dot, opacity in
-                dot.opacity(opacity)
-            } animation: { _ in .easeInOut(duration: 0.8) }
+    }
+}
+
+private struct PulsingDot: NSViewRepresentable {
+    var color: NSColor
+    var pulsing: Bool
+
+    func makeNSView(context: Context) -> PulsingDotView { PulsingDotView() }
+    func updateNSView(_ view: PulsingDotView, context: Context) { view.set(color: color, pulsing: pulsing) }
+}
+
+final class PulsingDotView: NSView {
+    private let dot = CALayer()
+    private var current: (NSColor, Bool)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.addSublayer(dot)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        dot.frame = bounds
+        dot.cornerRadius = bounds.width / 2
+    }
+
+    func set(color: NSColor, pulsing: Bool) {
+        if let current, current.0 == color, current.1 == pulsing { return }
+        current = (color, pulsing)
+        // Resolve dynamic colors (light/dark) for the layer.
+        var cg = color.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { cg = color.cgColor }
+        dot.backgroundColor = cg
+        dot.removeAnimation(forKey: "pulse")
+        guard pulsing else { return }
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.3
+        pulse.duration = 0.8
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        dot.add(pulse, forKey: "pulse")
     }
 }
 
