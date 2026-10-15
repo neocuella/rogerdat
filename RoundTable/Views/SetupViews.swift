@@ -78,7 +78,7 @@ private struct AccountRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(account.label).font(.headline)
                 Text("\(account.provider.displayName) subscription").font(.caption).foregroundStyle(.secondary)
-                UsageMeter(accountID: account.id, compact: false)
+                UsageBatteries(accountID: account.id, detailed: true)
                     .padding(.top, 2)
                 AgentsUsing(agents: agents, empty: "No agents use this subscription yet", onNewAgent: onNewAgent)
                     .padding(.top, 2)

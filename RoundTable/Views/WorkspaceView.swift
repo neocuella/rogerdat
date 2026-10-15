@@ -81,15 +81,6 @@ struct WorkspaceView: View {
             .toolbar { toolbar(pages: pages, current: current) }
             .onChange(of: pages) { if page >= pages { page = pages - 1 } }
         }
-        // Agents not on the board: pills in the top bar, so the cards get the full height.
-        .toolbar {
-            if !closedAgents.isEmpty {
-                ToolbarItem(placement: .primaryAction) {
-                    Bench(agents: closedAgents)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
-        }
         // The board's bottom is the radio: type to Dispatch on its LCD, or hold the talk button.
         .safeAreaBar(edge: .bottom) { DispatchConsole() }
         // No title or filter: the board is the whole view, and opening/closing agents decides what's on it.
@@ -367,56 +358,6 @@ struct TailLine: View {
         case .error:
             Text("✕ \(item.text)").foregroundStyle(.red).lineLimit(3)
         }
-    }
-}
-
-// MARK: Bench
-
-/// A small strip of the agents that aren't on the grid, so you always know who is available.
-/// Click a pill to open that agent's card. Rings still show live status.
-private struct Bench: View {
-    @Environment(AppStore.self) private var store
-    @Environment(VoiceController.self) private var voice
-    var agents: [AgentConfig]
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ScrollView(.horizontal) {
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    ForEach(agents) { agent in
-                        let rt = store.runtime(for: agent.id)
-                        Button { store.setOnWorkspace(agent.id, true) } label: {
-                            HStack(spacing: 6) {
-                                StatusDot(status: rt.status, tint: agent.color, size: 6)
-                                Text(agent.name).font(.callout.weight(.medium)).fontDesign(.rounded)
-                            }
-                            .padding(.leading, 9)
-                            .padding(.trailing, 11)
-                            .padding(.vertical, 4)
-                            .glassEffect(.regular.tint(voice.names(agent.id) ? agent.color.opacity(0.35) : .clear).interactive(),
-                                         in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-                        .help(help(agent, rt))
-                    }
-                }
-                .padding(.horizontal, 2)
-                .padding(.vertical, 2)
-            }
-            }
-            .scrollIndicators(.never)
-        }
-        .frame(maxWidth: 760, alignment: .trailing)
-    }
-
-    private func help(_ agent: AgentConfig, _ rt: AgentRuntime) -> String {
-        var parts: [String] = []
-        if !agent.role.isEmpty { parts.append(agent.role) }
-        if let account = store.account(agent.accountID) { parts.append("\(account.provider.displayName) · \(account.label)") }
-        if rt.status != .idle { parts.append(rt.statusNote.nonEmpty ?? rt.status.label) }
-        parts.append("Click to put on the board")
-        return parts.joined(separator: "\n")
     }
 }
 

@@ -592,3 +592,59 @@ struct AgentGauges: View {
         }
     }
 }
+
+// MARK: Subscription limits
+
+/// A subscription's 5-hour and weekly limits as batteries (what's left), the same look as the cards'
+/// gauges. `detailed` (the Subscriptions page) adds "% left" and when each limit resets.
+struct UsageBatteries: View {
+    @Environment(AppStore.self) private var store
+    var accountID: UUID
+    var detailed = false
+
+    var body: some View {
+        if let usage = store.usage[accountID], usage.fiveHour != nil || usage.week != nil {
+            Group {
+                if detailed {
+                    HStack(spacing: 18) {
+                        if let five = usage.fiveHour { detailedGauge("5H", five) }
+                        if let week = usage.week { detailedGauge("7D", week) }
+                    }
+                } else {
+                    HStack(spacing: 7) {
+                        if let five = usage.fiveHour { gauge("5H", five) }
+                        if let week = usage.week { gauge("7D", week) }
+                    }
+                    .foregroundStyle(Color.secondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: AccountPill.height)
+                    .background(Color.secondary.opacity(0.12), in: .capsule)
+                }
+            }
+            .fixedSize()
+            .help(UsageMeter.describe(usage))
+        }
+    }
+
+    private func gauge(_ label: String, _ window: UsageWindow) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.lcd(9))
+            LCDCells(remaining: 1 - window.current / 100, lit: false, cellWidth: 2, cellHeight: 6)
+        }
+    }
+
+    private func detailedGauge(_ label: String, _ window: UsageWindow) -> some View {
+        let left = max(0, 100 - Int(window.current.rounded()))
+        return HStack(spacing: 8) {
+            Text(label).font(.lcd(11)).foregroundStyle(.secondary)
+            LCDCells(remaining: 1 - window.current / 100, lit: true, cellWidth: 4, cellHeight: 11)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(left)% left").font(.caption.monospacedDigit())
+                if let reset = window.resetsAt, reset > .now {
+                    Text("Resets \(reset.timeIntervalSinceNow < 86_400 ? reset.formatted(date: .omitted, time: .shortened) : reset.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}

@@ -59,9 +59,20 @@ struct MainView: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Our own sidebar button: the system one is a wide glass capsule set apart from the window
+                // buttons; this one is a small rounded square that sits right next to them.
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        SidebarButton(visible: columns != .detailOnly) {
+                            withAnimation(.smooth(duration: 0.25)) { columns = columns == .detailOnly ? .all : .detailOnly }
+                        }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
         }
         .sheet(isPresented: Binding(get: { store.editingAgentID != nil },
                                     set: { if !$0 { store.editingAgentID = nil } })) {
@@ -327,7 +338,7 @@ private struct SubscriptionSidebarRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.label).lineLimit(1).truncationMode(.middle)
                 if store.usage[account.id] != nil {
-                    UsageMeter(accountID: account.id)
+                    UsageBatteries(accountID: account.id)
                 } else if account.provider.displayName != account.label {
                     Text(account.provider.displayName).font(.caption).foregroundStyle(.secondary)
                 }
@@ -361,4 +372,28 @@ struct NewAgentRequest: Identifiable {
     var account: UUID? = nil
     /// The board slot it should take (asked from an empty bay).
     var slot: Int? = nil
+}
+
+/// Shows or hides the sidebar: the icon in a small rounded square that appears on hover.
+private struct SidebarButton: View {
+    var visible: Bool
+    var toggle: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 24)
+                .background(Color.secondary.opacity(hovering ? 0.16 : 0), in: .rect(cornerRadius: 6))
+                .contentShape(.rect(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        // macOS starts toolbar items well after the window buttons; pull it in next to them.
+        .offset(x: visible ? 0 : -14)
+        .onHover { hovering = $0 }
+        .keyboardShortcut("s", modifiers: [.command, .control])
+        .help(visible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
+    }
 }
