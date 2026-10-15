@@ -13,10 +13,19 @@ extension AppStore {
             (.idle, "", ""),
             (.rateLimited, "", "Hit the usage limit"),
         ]
+        // Sample limits (in memory only), so the usage gauges have something to show.
+        for (index, account) in accounts.enumerated() {
+            let soon = Date.now.addingTimeInterval(3600), later = Date.now.addingTimeInterval(4 * 86_400)
+            usage[account.id] = AccountUsage(fiveHour: UsageWindow(percent: [35, 82, 12][index % 3], resetsAt: soon),
+                                             week: UsageWindow(percent: [58, 40, 95][index % 3], resetsAt: later))
+        }
         for (index, agent) in agents.enumerated() {
             let rt = runtime(for: agent.id)
             rt.pendingDenials = []
             let sample = samples[index % samples.count]
+            // Context used, so the card batteries show full, half, low and nearly empty.
+            let used = [0.32, 0.74, 0.55, 0.92, 0.12, 0.6][index % 6]
+            rt.context = ContextUsage(used: Int(used * 200_000), window: 200_000)
             rt.status = sample.0
             rt.currentStep = sample.1
             rt.statusNote = sample.2

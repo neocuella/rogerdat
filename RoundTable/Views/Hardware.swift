@@ -283,11 +283,16 @@ struct DispatchConsole: View {
     @Environment(AppStore.self) private var store
     @Environment(VoiceController.self) private var voice
     var agentID: UUID? = nil
-    @State private var text = ""
+    /// Debug: ROUNDTABLE_DEMO_TYPED=<text> starts with that typed, for screenshots.
+    @State private var text = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_TYPED"] ?? ""
     @State private var feedback = ""
     /// Debug: ROUNDTABLE_DEMO_HOVER=1 starts with the talk button hovered, for screenshots.
     @State private var buttonHovered = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_HOVER"] != nil
-    @FocusState private var focused: Bool
+    /// Where the invisible field says the text, cursor and selection are.
+    @State private var field = LCDFieldState()
+    private var focused: Bool { field.focused }
+    /// The tube's turn-on sweep, 0 to 1.
+    @State private var power: Double = 1
 
     private var voiceMode: Bool { voice.overlayVisible && voice.inApp }
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -327,10 +332,47 @@ struct DispatchConsole: View {
         .onDisappear { voice.barsOnScreen -= 1 }
     }
 
-    /// The recessed screen: dark when idle, backlit green when typing or when Dispatch is on.
+    /// The recessed screen: dark when idle, backlit green when typing or when Dispatch is on, drawn
+    /// through the CRT shader. The text field on top is invisible: it takes the typing, and the screen
+    /// shows it (a shader can't draw over an AppKit text field).
     private var screen: some View {
         let lit = focused || voiceMode || !feedback.isEmpty
-        return HStack(spacing: 10) {
+        let talking = voiceMode && voice.phase == .replying
+        return ZStack {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !talking)) { timeline in
+                display(lit: lit)
+                    .modifier(CRTEffect(lit: lit ? 1 : 0, power: power, flicker: talking ? 1 : 0,
+                                        time: timeline.date.timeIntervalSinceReferenceDate
+                                            .truncatingRemainder(dividingBy: 1000)))
+            }
+            if !voiceMode && feedback.isEmpty {
+                LCDTextField(text: $text, state: $field,
+                             font: NSFont(name: HardwareFont.name, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular),
+                             onSubmit: submit)
+                    .padding(.leading, 14)
+                    .padding(.trailing, 14 + 12)   // room for the block cursor at the end
+            }
+        }
+        .frame(height: 40)
+        .clipShape(.rect(cornerRadius: 8))
+        // Recessed into the rubber: dark rim, light catching the bottom edge.
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.9), lineWidth: 1.5))
+        .overlay(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1).offset(y: 1).mask(
+                Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom))
+        }
+        .frame(maxWidth: 760)
+        .onChange(of: lit) {
+            // Lighting up plays the tube's turn-on once.
+            guard lit else { return }
+            power = 0
+            withAnimation(.easeOut(duration: 0.32)) { power = 1 }
+        }
+    }
+
+    /// What the screen shows, before the CRT pass.
+    private func display(lit: Bool) -> some View {
+        HStack(spacing: 10) {
             Group {
                 if voiceMode {
                     VoiceLine(primary: Phosphor.lit, secondary: Phosphor.dim, tint: Phosphor.lit)
@@ -346,36 +388,54 @@ struct DispatchConsole: View {
                     .foregroundStyle(Phosphor.dim)
                     .help("Hold this button, or hold the Right Option key")
                 } else {
-                    TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Phosphor.dim))
-                        .textFieldStyle(.plain)
-                        .focused($focused)
-                        .onSubmit(submit)
+                    typed
                 }
             }
             .font(.lcd(14))
             .foregroundStyle(Phosphor.lit)
-            .shadow(color: lit ? Phosphor.lit.opacity(0.45) : .clear, radius: 3)
+            .shadow(color: lit ? Phosphor.lit.opacity(0.3) : .clear, radius: 2)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            let working = store.agents.filter { store.runtime(for: $0.id).status == .working }.count
-            Text(String(format: "CH %02d", working))
-                .font(.lcd(11))
-                .foregroundStyle(lit ? Phosphor.lit.opacity(0.7) : Phosphor.dim)
-                .help("\(working) agent\(working == 1 ? "" : "s") working")
         }
         .padding(.horizontal, 14)
-        .frame(height: 40)
-        .background(lit ? Phosphor.screenOn : Phosphor.screenOff, in: .rect(cornerRadius: 8))
-        // Recessed into the rubber: dark rim, light catching the bottom edge.
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.9), lineWidth: 1.5))
-        .overlay(alignment: .bottom) {
-            RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1).offset(y: 1).mask(
-                Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .bottom))
-        }
-        .frame(maxWidth: 760)
-        .contentShape(.rect)
-        .onTapGesture { focused = true }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(lit ? Phosphor.screenOn : Phosphor.screenOff)
         .animation(.smooth(duration: 0.2), value: lit)
+    }
+
+    /// The typed text, the selection and the block cursor, placed where the invisible field has them;
+    /// the placeholder when empty.
+    private var typed: some View {
+        // An overlay, so long text never widens the layout; it's clipped at the screen's typing area.
+        Color.clear.frame(maxWidth: .infinity).frame(height: 20).overlay(alignment: .leading) {
+        ZStack(alignment: .leading) {
+            if text.isEmpty {
+                Text(placeholder).foregroundStyle(Phosphor.dim).lineLimit(1).offset(x: 2)
+            } else {
+                if let selection = field.selection {
+                    Rectangle().fill(Phosphor.lit.opacity(0.85))
+                        .frame(width: selection.upperBound - selection.lowerBound, height: 17)
+                        .offset(x: selection.lowerBound)
+                }
+                Text(text).fixedSize().offset(x: field.textX)
+                if let selection = field.selection {
+                    // Selected letters dark on the lit highlight, like an inverted LCD.
+                    Text(text).fixedSize().offset(x: field.textX)
+                        .foregroundStyle(Phosphor.screenOff)
+                        .mask(alignment: .leading) {
+                            Rectangle().frame(width: selection.upperBound - selection.lowerBound, height: 20)
+                                .offset(x: selection.lowerBound - field.textX)
+                        }
+                }
+            }
+            if focused && field.selection == nil {
+                // Over a character it's see-through, so the letter under it still reads.
+                BlockCursor(width: field.charWidth, atEnd: field.caretX >= field.textX + CGFloat(text.utf16.count) * field.charWidth - 0.5)
+                    .offset(x: field.caretX)
+            }
+        }
+        }
+        .clipped()
     }
 
     private var placeholder: String {
@@ -395,6 +455,143 @@ struct DispatchConsole: View {
         Task {
             try? await Task.sleep(for: .seconds(4))
             feedback = ""
+        }
+    }
+}
+
+// MARK: CRT
+
+/// Runs the CRT shader (CRT.metal) over a view. Animatable, so the turn-on sweep can be animated.
+struct CRTEffect: ViewModifier, Animatable {
+    var lit: Double
+    var power: Double
+    var flicker: Double
+    var time: Double
+
+    var animatableData: Double {
+        get { power }
+        set { power = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.visualEffect { view, proxy in
+            view.layerEffect(ShaderLibrary.crt(.float2(proxy.size), .float(lit), .float(power),
+                                               .float(flicker), .float(time)),
+                             maxSampleOffset: CGSize(width: 4, height: 4))
+        }
+    }
+}
+
+/// The LCD's cursor: a phosphor block that blinks twice a second.
+struct BlockCursor: View {
+    var width: CGFloat = 8
+    /// After the last character; inside the text it's lighter so the letter under it shows.
+    var atEnd = true
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let on = Int(context.date.timeIntervalSinceReferenceDate * 2).isMultiple(of: 2)
+            Rectangle()
+                .fill(Phosphor.lit)
+                .frame(width: width, height: 16)
+                .opacity(on ? (atEnd ? 0.9 : 0.5) : 0)
+        }
+    }
+}
+
+// MARK: Battery
+
+/// A 10-segment LCD battery: each lit segment is 10% left. Green, amber at 30% or less, red at 10%;
+/// all unlit while `remaining` is unknown.
+struct LCDCells: View {
+    var remaining: Double?
+    var lit: Bool
+    var cellWidth: CGFloat = 3
+    var cellHeight: CGFloat = 9
+
+    var body: some View {
+        let left = remaining.map { Int((max(0, min(1, $0)) * 10).rounded()) } ?? 0
+        let color = left <= 1 ? Color(red: 1, green: 0.32, blue: 0.25)
+            : (left <= 3 ? Color(red: 1, green: 0.72, blue: 0.2) : Phosphor.lit)
+        HStack(spacing: 1.5) {
+            HStack(spacing: cellWidth < 3 ? 1 : 1.5) {
+                ForEach(0..<10, id: \.self) { i in
+                    let on = remaining != nil && i < left
+                    Rectangle()
+                        .fill(on ? color.opacity(lit ? 1 : 0.75) : Phosphor.dim.opacity(0.28))
+                        .frame(width: cellWidth, height: cellHeight)
+                }
+            }
+            .padding(1.5)
+            .overlay(Rectangle().strokeBorder(Phosphor.dim.opacity(lit ? 0.9 : 0.6), lineWidth: 1))
+            // The battery's nub.
+            Rectangle().fill(Phosphor.dim.opacity(lit ? 0.9 : 0.6)).frame(width: 2, height: cellHeight * 0.55)
+        }
+        .shadow(color: remaining != nil && lit ? color.opacity(0.6) : .clear, radius: 2.5)
+        .animation(.smooth, value: left)
+    }
+}
+
+/// Context left in the thread, as a battery.
+struct LCDBattery: View {
+    var context: ContextUsage?
+    var lit: Bool
+
+    var body: some View {
+        LCDCells(remaining: context.map { 1 - $0.fraction }, lit: lit)
+            .help(context.map { ContextBar.describe($0) + "\n\(Int(((1 - $0.fraction) * 100).rounded()))% left" }
+                  ?? "Context left appears after the first reply")
+    }
+}
+
+/// A subscription's 5-hour and weekly limits as two small batteries on an LCD: what's left of each.
+struct LCDUsage: View {
+    @Environment(AppStore.self) private var store
+    var accountID: UUID
+
+    var body: some View {
+        if let usage = store.usage[accountID], usage.fiveHour != nil || usage.week != nil {
+            LCDChip(on: false) {
+                HStack(spacing: 6) {
+                    if let five = usage.fiveHour { gauge("5H", five) }
+                    if let week = usage.week { gauge("7D", week) }
+                }
+            }
+            .font(.lcd(9))
+            .fixedSize()
+            .help(UsageMeter.describe(usage))
+        }
+    }
+
+    private func gauge(_ label: String, _ window: UsageWindow) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.lcd(9))
+            LCDCells(remaining: 1 - window.current / 100, lit: false, cellWidth: 2, cellHeight: 6)
+        }
+    }
+}
+
+/// A card's LCD readout: context battery, then the turn timer (left out when the card has words to show).
+struct AgentReadout: View {
+    var context: ContextUsage?
+    var since: Date?
+    var working: Bool
+    var showsTimer = true
+
+    var body: some View {
+        LCDChip(on: working) {
+            HStack(spacing: 7) {
+                LCDBattery(context: context, lit: working)
+                if showsTimer {
+                    if let since, working {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(LCDTimer.format(context.date.timeIntervalSince(since)))
+                        }
+                    } else {
+                        Text("--:--")
+                    }
+                }
+            }
         }
     }
 }

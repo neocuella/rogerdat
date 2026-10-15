@@ -16,7 +16,6 @@ struct AgentDetailView: View {
         if let agent = store.agent(agentID) {
             let rt = store.runtime(for: agentID)
             transcript(agent, rt)
-                .safeAreaBar(edge: .top) { ContextBar(context: rt.context, tint: agent.color) }
                 .safeAreaBar(edge: .bottom) {
                     // Questions and permission requests above; the same console as the board, aimed at this agent.
                     VStack(spacing: 0) {
@@ -40,7 +39,7 @@ struct AgentDetailView: View {
                                     Label(project.name, systemImage: "folder").labelStyle(.titleAndIcon)
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
-                                UsageMeter(accountID: agent.accountID)
+                                LCDUsage(accountID: agent.accountID)
                             }
                         }
                         .padding(.leading, 6)
@@ -51,14 +50,15 @@ struct AgentDetailView: View {
                     // Status the way the card shows it: words only when there's something to read, then timer and LED.
                     ToolbarItem(placement: .primaryAction) {
                         HStack(spacing: 8) {
-                            if rt.status != .working && rt.status != .idle {
+                            let hasWords = rt.status != .working && rt.status != .idle
+                            if hasWords {
                                 Text(rt.statusNote.nonEmpty ?? rt.status.label)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(rt.status.color)
                                     .lineLimit(1)
-                            } else {
-                                LCDTimer(since: rt.turnStartedAt, on: rt.status == .working)
                             }
+                            AgentReadout(context: rt.context, since: rt.turnStartedAt, working: rt.status == .working,
+                                         showsTimer: !hasWords)
                             StatusLED(status: rt.status)
                         }
                         .padding(.horizontal, 4)

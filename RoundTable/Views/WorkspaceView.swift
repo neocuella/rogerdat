@@ -144,7 +144,7 @@ struct AgentCard: View {
         let rt = store.runtime(for: agent.id)
         VStack(spacing: 0) {
             header(rt)
-            ContextBar(context: rt.context, tint: agent.color)
+            Divider().opacity(0.5)
             tail(rt)
             let images = rt.recentImages
             if !images.isEmpty {
@@ -178,19 +178,20 @@ struct AgentCard: View {
                         .fixedSize()
                     AccountPill(accountID: agent.accountID)
                 }
-                UsageMeter(accountID: agent.accountID)
+                LCDUsage(accountID: agent.accountID)
             }
             Spacer(minLength: 6)
             // Words only when the Chief has something to read; the LED and timer say the rest.
-            if rt.status != .working && rt.status != .idle {
+            let hasWords = rt.status != .working && rt.status != .idle
+            if hasWords {
                 Text(statusText(rt))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(rt.status.color)
                     .lineLimit(1)
-            } else {
-                LCDTimer(since: rt.turnStartedAt, on: rt.status == .working)
-                    .help(rt.status == .working ? "Working on this turn" : "Idle")
             }
+            // Context left and the turn's time, on one small LCD.
+            AgentReadout(context: rt.context, since: rt.turnStartedAt, working: rt.status == .working,
+                         showsTimer: !hasWords)
             StatusLED(status: rt.status)
             Menu { menuItems(rt) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton)
