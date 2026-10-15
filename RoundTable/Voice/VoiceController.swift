@@ -1,4 +1,5 @@
 import AppKit
+import AVFAudio
 import Observation
 
 /// Push-to-talk flow: hold Right Option → listen (what's heard shows live, named agents light up) →
@@ -35,6 +36,8 @@ final class VoiceController {
     @ObservationIgnored private lazy var dispatcher = Dispatcher(store: store)
     @ObservationIgnored private lazy var pill = VoicePillPanel(controller: self, store: store)
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    /// The microphone starting up (stop and cancel wait for it).
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     /// Agents whose finished turn Dispatch still has to announce (spoken one at a time, never over the Chief).
     @ObservationIgnored private var announceQueue: [UUID] = []
     @ObservationIgnored private var announcing = false
@@ -206,8 +209,9 @@ final class VoiceController {
 
     // MARK: Flow
 
-    private func begin() {
+    private func begin(byClick: Bool = false) {
         guard phase == .idle || phase == .replying || isError else { return }
+        listeningByClick = byClick
         voice.stop()
         voice.keyUp()
         hideTask?.cancel()
@@ -219,10 +223,22 @@ final class VoiceController {
         highlighted = []
         phase = .listening
         show()
-        Task {
+        let askingForMic = AVAudioApplication.shared.recordPermission == .undetermined
+        startTask = Task {
             do {
                 try await listener.start(contextualStrings: store.agents.map(\.name) + ["Dispatch", "Chief"])
                 if case .preparing = phase { phase = .listening }
+                // The system's permission dialog takes the key and mouse while it's up, so the release
+                // never reaches the app and it would keep recording. Start over once it's answered.
+                if askingForMic, phase == .listening {
+                    await listener.cancel()
+                    reply = "Microphone on. Hold to talk again."
+                    phase = .replying
+                    scheduleHide(after: 2.5)
+                    return
+                }
+                // Let go during startup without the release arriving (any other reason): finish now.
+                if phase == .listening, !listeningByClick, !Self.talkKeyIsDown { finish() }
             } catch {
                 phase = .error(error.localizedDescription)
                 scheduleHide(after: 4)
@@ -233,7 +249,11 @@ final class VoiceController {
     private func finish() {
         guard phase == .listening || isPreparing else { return }
         phase = .thinking
+        let starting = startTask
         Task {
+            // A quick click can let go before the microphone has finished starting: wait for it, so the
+            // audio engine is never stopped while it's being set up (that crashed in Core Audio).
+            await starting?.value
             let text = await listener.stop()
             heard = text
             if text.isEmpty {
@@ -257,10 +277,19 @@ final class VoiceController {
 
     private func cancel() {
         guard phase == .listening || isPreparing else { return }
-        Task { await listener.cancel() }
+        let starting = startTask
+        Task {
+            await starting?.value
+            await listener.cancel()
+        }
         phase = .idle
         hide()
         drainAnnouncements()
+    }
+
+    /// Right Option or the mouse button (on the talk key) is physically down right now.
+    private static var talkKeyIsDown: Bool {
+        CGEventSource.keyState(.combinedSessionState, key: 61) || NSEvent.pressedMouseButtons & 1 != 0
     }
 
     private var isError: Bool { if case .error = phase { true } else { false } }
@@ -276,9 +305,18 @@ final class VoiceController {
 
     // MARK: Showing
 
-    /// The board's push-to-talk button: the same as holding Right Option.
-    func pressToTalk() { begin() }
-    func releaseToTalk() { finish() }
+    /// The console's talk key: click to start listening, click again to send. (Right Option is
+    /// press-and-hold.)
+    func toggleTalk() {
+        if phase == .listening || isPreparing {
+            finish()
+        } else {
+            begin(byClick: true)
+        }
+    }
+
+    /// Listening was started with a click on the talk key, so nothing is being held down.
+    @ObservationIgnored private var listeningByClick = false
 
     /// The Chief is talking about this agent, in the app.
     func names(_ id: UUID) -> Bool { overlayVisible && inApp && highlighted.contains(id) }

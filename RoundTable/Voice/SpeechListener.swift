@@ -102,8 +102,9 @@ final class SpeechListener {
         InputDiagnostics.write("mic stop: \(Self.bufferCount.value) buffers fed, text so far: '\(finalized + volatile)'")
         #endif
         Self.level.set(0)
-        engine?.inputNode.removeTap(onBus: 0)
+        // Stop the engine first, then remove the tap: no buffer is mid-delivery when the tap goes away.
         engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0)
         engine = nil
         inputBuilder?.finish()
         inputBuilder = nil
@@ -116,8 +117,8 @@ final class SpeechListener {
 
     func cancel() async {
         Self.level.set(0)
-        engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0)
         engine = nil
         inputBuilder?.finish()
         inputBuilder = nil

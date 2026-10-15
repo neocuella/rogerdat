@@ -224,6 +224,7 @@ struct PushToTalkButton: View {
 
     var body: some View {
         let live = (voice.overlayVisible && voice.phase == .listening) || send != nil
+        let recording = voice.overlayVisible && voice.phase == .listening
         let lifted = hovering && !pressed
         let outer = RoundedRectangle(cornerRadius: size * 0.24)
         let key = RoundedRectangle(cornerRadius: size * 0.17)
@@ -246,7 +247,8 @@ struct PushToTalkButton: View {
                 .shadow(color: .black.opacity(pressed ? 0.2 : 0.75), radius: pressed ? 1 : (lifted ? 4 : 2.5),
                         y: pressed ? 0 : (lifted ? 3 : 2))
                 .offset(y: pressed ? 1 : (lifted ? -0.5 : 0))
-            Image(systemName: send == nil ? "mic.fill" : "arrow.up")
+            // While listening it becomes the stop-and-send key.
+            Image(systemName: send != nil ? "arrow.up" : (recording ? "stop.fill" : "mic.fill"))
                 .font(.system(size: size * 0.24, weight: .semibold))
                 // A faint top-to-bottom gradient for depth.
                 .foregroundStyle(LinearGradient(colors: live ? [Phosphor.lit, Phosphor.lit.opacity(0.78)]
@@ -264,22 +266,23 @@ struct PushToTalkButton: View {
             if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
         }
         .animation(.smooth(duration: 0.15), value: hovering)
+        // Click to start talking, click again to send (Right Option is the press-and-hold way).
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in
                 guard !pressed else { return }
                 pressed = true
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-                if send == nil { voice.pressToTalk() }
             }
             .onEnded { _ in
                 pressed = false
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                if let send { send() } else { voice.releaseToTalk() }
+                if let send { send() } else { voice.toggleTalk() }
             })
         .animation(.easeOut(duration: 0.08), value: pressed)
         .animation(.smooth(duration: 0.2), value: live)
         .animation(.smooth(duration: 0.2), value: send == nil)
-        .help(send == nil ? "Hold to talk to Dispatch (or hold Right Option)" : "Send to Dispatch (Return)")
+        .help(send != nil ? "Send (Return)"
+              : live ? "Click to send what you said" : "Click to talk, click again to send (or hold Right Option)")
         .accessibilityLabel(send == nil ? "Push to talk" : "Send")
     }
 }
@@ -398,7 +401,7 @@ struct DispatchConsole: View {
                 } else if buttonHovered && !hasText {
                     // Hovering the button: the screen says what it does.
                     HStack(spacing: 6) {
-                        Text("HOLD TO TALK OR RIGHT")
+                        Text("CLICK TO TALK · OR HOLD RIGHT")
                         // The pixel font has no ⌥, so the key is the system symbol at the same size.
                         Image(systemName: "option").font(.system(size: 13, weight: .medium))
                     }
