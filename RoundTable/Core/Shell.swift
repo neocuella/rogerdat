@@ -105,6 +105,40 @@ nonisolated enum Shell {
         }.value
     }
 
+    /// Starts a command, writes `input` to it, and returns the first output line matching `match`, then stops
+    /// it. nil if it ends or times out first. For CLIs that answer a request and would otherwise keep running.
+    static func firstLine(_ executable: String, _ args: [String], env: [String: String], input: String,
+                          timeout: TimeInterval, match: @escaping @Sendable (String) -> Bool) async -> String? {
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = args
+            process.environment = env
+            let stdin = Pipe(), stdout = Pipe()
+            process.standardInput = stdin
+            process.standardOutput = stdout
+            process.standardError = FileHandle.nullDevice
+            do { try process.run() } catch { return nil }
+            stdin.fileHandleForWriting.write(Data(input.utf8))
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if process.isRunning { process.terminate() } }
+            var buffer = Data()
+            var found: String?
+            while found == nil {
+                let chunk = stdout.fileHandleForReading.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let newline = buffer.firstIndex(of: 10) {
+                    let line = String(decoding: buffer[..<newline], as: UTF8.self)
+                    buffer.removeSubrange(...newline)
+                    if match(line) { found = line; break }
+                }
+            }
+            if process.isRunning { process.terminate() }
+            try? stdin.fileHandleForWriting.close()
+            return found
+        }.value
+    }
+
     static func runSync(_ executable: String, _ args: [String]) -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)

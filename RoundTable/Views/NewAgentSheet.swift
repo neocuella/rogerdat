@@ -19,6 +19,7 @@ struct NewAgentSheet: View {
     @State private var preset: PermissionPreset = .standard
     @State private var isolated = false
     @State private var model = ""          // "" = the CLI's default
+    @State private var effort: String?     // nil = the model's default
 
     var body: some View {
         VStack(spacing: 0) {
@@ -74,7 +75,7 @@ struct NewAgentSheet: View {
                 if threadID.isEmpty {
                     Toggle("Isolated (own git worktree)", isOn: $isolated)
                 }
-                ModelPicker(account: accountID.flatMap { store.account($0) }, model: $model)
+                ModelPicker(account: accountID.flatMap { store.account($0) }, model: $model, effort: $effort)
             }
             .formStyle(.grouped)
 
@@ -123,12 +124,13 @@ struct NewAgentSheet: View {
     private func create() {
         guard let accountID, let projectID else { return }
         let thread = threads.first { $0.id == threadID }
-        let agent = AgentConfig(
+        var agent = AgentConfig(
             name: trimmedName, accountID: accountID, projectID: projectID,
             role: role.trimmingCharacters(in: .whitespacesAndNewlines), preset: preset,
             isolated: thread == nil && isolated,
             model: model.trimmingCharacters(in: .whitespaces),
             sessionID: thread?.id, threadTitle: thread?.title ?? "", onWorkspace: true)
+        agent.effort = effort
         store.addAgent(agent)
         onCreate(agent.id)
         dismiss()

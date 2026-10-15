@@ -59,6 +59,8 @@ nonisolated struct AgentConfig: Codable, Identifiable, Hashable, Sendable {
     var preset: PermissionPreset = .standard
     var isolated = false
     var model: String = ""
+    /// Effort level (low … max; Codex also ultra). nil uses the model's default. Optional so older state decodes.
+    var effort: String?
     /// CLI session / thread id. nil until the first turn creates it.
     var sessionID: String?
     var threadTitle: String = ""

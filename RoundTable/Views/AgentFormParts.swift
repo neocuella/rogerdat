@@ -4,8 +4,11 @@ import SwiftUI
 struct ModelPicker: View {
     var account: Account?
     @Binding var model: String          // "" = the CLI's default
+    /// The effort level, for agents (nil = the model's default). Leave out to hide the effort choice.
+    var effort: Binding<String?>? = nil
     @State private var models: [ModelOption] = []
     @State private var customModel = false
+    @State private var loading = false
 
     var body: some View {
         Picker("Model", selection: Binding(
@@ -17,13 +20,21 @@ struct ModelPicker: View {
         ) {
             Text("Default").tag("")
             if !models.isEmpty { Divider() }
-            ForEach(models) { option in
+            ForEach(models.filter { !$0.earlier }) { option in
                 Text(option.name).tag(option.id)
+            }
+            let earlier = models.filter(\.earlier)
+            if !earlier.isEmpty {
+                Section("Earlier versions") {
+                    ForEach(earlier) { option in Text(option.name).tag(option.id) }
+                }
             }
             Divider()
             Text("Other…").tag("__custom")
         }
+        .disabled(loading && models.isEmpty)
         .task(id: account?.id) { await load() }
+        .onChange(of: model) { keepEffortValid() }
         if let option = models.first(where: { $0.id == model }), !customModel, !option.detail.isEmpty {
             Text(option.detail).font(.caption).foregroundStyle(.secondary)
         } else if model.isEmpty && !customModel {
@@ -32,12 +43,44 @@ struct ModelPicker: View {
         if customModel {
             TextField("Model ID", text: $model, prompt: Text("e.g. claude-sonnet-5-5"))
         }
+        if let effort {
+            effortPicker(effort)
+        }
+    }
+
+    /// The levels the chosen model takes; Default uses the model's own level.
+    @ViewBuilder
+    private func effortPicker(_ effort: Binding<String?>) -> some View {
+        let option = models.first { $0.id == model }
+        // Default model or a custom ID: offer every level the CLI knows; it lowers one a model can't do.
+        let levels = option?.efforts.nonEmptyArray ?? (account?.provider == .codex
+            ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh", "max"])
+        Picker("Effort", selection: Binding(get: { effort.wrappedValue ?? "" },
+                                           set: { effort.wrappedValue = $0.isEmpty ? nil : $0 })) {
+            Text(option?.defaultEffort.map { "Default (\(ModelCatalog.effortNames[$0] ?? $0))" } ?? "Default").tag("")
+            Divider()
+            ForEach(levels, id: \.self) { level in
+                Text(ModelCatalog.effortNames[level] ?? level.capitalized).tag(level)
+            }
+        }
+        Text("How long it thinks before answering. Higher is more thorough, slower and uses more of the limits.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    /// A level the newly picked model doesn't take goes back to its default.
+    private func keepEffortValid() {
+        guard let effort, let level = effort.wrappedValue,
+              let option = models.first(where: { $0.id == model }), !option.efforts.isEmpty,
+              !option.efforts.contains(level) else { return }
+        effort.wrappedValue = nil
     }
 
     private func load() async {
         models = []
         guard let account else { return }
+        loading = true
         models = await ModelCatalog.models(for: account)
+        loading = false
         // A saved model this subscription doesn't list stays as a custom ID rather than being dropped.
         if !model.isEmpty && !models.contains(where: { $0.id == model }) { customModel = true }
     }
@@ -92,4 +135,8 @@ extension AppStore {
         }
         return previous[b.count]
     }
+}
+
+private extension Array {
+    var nonEmptyArray: Self? { isEmpty ? nil : self }
 }

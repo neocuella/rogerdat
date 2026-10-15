@@ -546,6 +546,7 @@ final class AgentRuntime {
         args += ["--permission-mode", mode]
         args += ["--append-system-prompt", rolePrompt(agent)]
         if !agent.model.isEmpty { args += ["--model", agent.model] }
+        if let effort = agent.effort { args += ["--effort", effort] }
         let rules = (agent.allowedTools ?? []) + oneTimeRules
         if !rules.isEmpty { args += ["--allowedTools"] + rules }
 
@@ -679,6 +680,7 @@ final class AgentRuntime {
         case .free: args.append("--dangerously-bypass-approvals-and-sandbox")
         }
         if !agent.model.isEmpty { args += ["-m", agent.model] }
+        if let effort = agent.effort { args += ["-c", "model_reasoning_effort=\(Self.tomlString(effort))"] }
         args.append(text)
 
         _ = launch(executable: exe, args: args, account: account, cwd: project.path, keepStdinOpen: false,

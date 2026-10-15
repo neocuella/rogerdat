@@ -12,6 +12,7 @@ struct EditAgentSheet: View {
     @State private var role = ""
     @State private var preset: PermissionPreset = .standard
     @State private var model = ""
+    @State private var effort: String?
     @State private var rules: [String] = []
     @State private var loaded = false
     @State private var confirmDelete = false
@@ -51,7 +52,7 @@ struct EditAgentSheet: View {
                             ForEach(PermissionPreset.allCases) { Text($0.displayName).tag($0) }
                         }
                         Text(preset.summary).font(.caption).foregroundStyle(.secondary)
-                        ModelPicker(account: account, model: $model)
+                        ModelPicker(account: account, model: $model, effort: $effort)
                     }
 
                     if account?.provider == .claude {
@@ -141,18 +142,19 @@ struct EditAgentSheet: View {
         role = agent.role
         preset = agent.preset
         model = agent.model
+        effort = agent.effort
         rules = agent.allowedTools ?? []
         loaded = true
     }
 
     private func hasChanges(_ agent: AgentConfig) -> Bool {
         trimmedName != agent.name || colorIndex != (agent.colorIndex ?? 0) || role != agent.role
-            || preset != agent.preset || model != agent.model || rules != (agent.allowedTools ?? [])
+            || preset != agent.preset || model != agent.model || effort != agent.effort || rules != (agent.allowedTools ?? [])
     }
 
     private func save(_ agent: AgentConfig) {
         // Only focus, permissions, model and rules change how the CLI runs; name and color are display-only.
-        let affectsRun = role != agent.role || preset != agent.preset || model != agent.model
+        let affectsRun = role != agent.role || preset != agent.preset || model != agent.model || effort != agent.effort
             || rules != (agent.allowedTools ?? []) || trimmedName != agent.name
         store.updateAgent(agentID) {
             $0.name = trimmedName
@@ -160,6 +162,7 @@ struct EditAgentSheet: View {
             $0.role = role.trimmingCharacters(in: .whitespacesAndNewlines)
             $0.preset = preset
             $0.model = model.trimmingCharacters(in: .whitespaces)
+            $0.effort = effort
             $0.allowedTools = rules.isEmpty ? nil : rules
         }
         if affectsRun { store.runtime(for: agentID).settingsChanged() }
