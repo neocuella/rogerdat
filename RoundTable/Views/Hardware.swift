@@ -225,30 +225,40 @@ struct PushToTalkButton: View {
     var body: some View {
         let live = (voice.overlayVisible && voice.phase == .listening) || send != nil
         let lifted = hovering && !pressed
+        let outer = RoundedRectangle(cornerRadius: size * 0.24)
+        let key = RoundedRectangle(cornerRadius: size * 0.17)
         ZStack {
-            // The metal ring it sits in, lit while listening.
-            Circle()
-                .fill(LinearGradient(colors: [Color(white: 0.32), Color(white: 0.1)], startPoint: .top, endPoint: .bottom))
-            Circle()
-                .strokeBorder(live ? Phosphor.lit : (lifted ? Phosphor.dim : Color(white: 0.2)), lineWidth: 2.5)
+            // The housing it sits in: dark metal, light catching its top edge.
+            outer.fill(LinearGradient(colors: [Color(white: 0.26), Color(white: 0.08)], startPoint: .top, endPoint: .bottom))
+            outer.strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .black.opacity(0.6)],
+                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            // The green halo, as before: lit while listening or ready to send, faint on hover.
+            outer.strokeBorder(live ? Phosphor.lit : (lifted ? Phosphor.dim : .clear), lineWidth: 2)
                 .shadow(color: live ? Phosphor.lit.opacity(0.8) : (lifted ? Phosphor.lit.opacity(0.35) : .clear), radius: 6)
-                .padding(1.5)
-            // The rubber dome.
-            Circle()
-                .fill(RadialGradient(colors: [Color(white: pressed ? 0.12 : (lifted ? 0.28 : 0.22)), Color(white: 0.07)],
-                                     center: UnitPoint(x: 0.42, y: pressed ? 0.5 : 0.32),
-                                     startRadius: 1, endRadius: size * 0.45))
-                .padding(size * 0.14)
-                .shadow(color: .black.opacity(pressed ? 0.2 : 0.7), radius: pressed ? 1 : (lifted ? 5 : 3),
+                .padding(1)
+            // The key: a square cap with a strong bevel (lit top edge, dark bottom edge), sinking when pressed.
+            key.fill(LinearGradient(colors: [Color(white: pressed ? 0.12 : (lifted ? 0.27 : 0.22)), Color(white: pressed ? 0.09 : 0.11)],
+                                    startPoint: .top, endPoint: .bottom))
+                .overlay(key.strokeBorder(LinearGradient(colors: [.white.opacity(pressed ? 0.05 : 0.22), .clear, .black.opacity(0.7)],
+                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1.5))
+                .overlay(key.inset(by: 3).strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                .padding(size * 0.13)
+                .shadow(color: .black.opacity(pressed ? 0.2 : 0.75), radius: pressed ? 1 : (lifted ? 4 : 2.5),
                         y: pressed ? 0 : (lifted ? 3 : 2))
-                .scaleEffect(pressed ? 0.95 : (lifted ? 1.03 : 1))
+                .offset(y: pressed ? 1 : (lifted ? -0.5 : 0))
             Image(systemName: send == nil ? "mic.fill" : "arrow.up")
                 .font(.system(size: size * 0.24, weight: .semibold))
-                .foregroundStyle(live ? Phosphor.lit : Color(white: lifted ? 0.7 : 0.42))
-                .scaleEffect(pressed ? 0.95 : (lifted ? 1.03 : 1))
+                // A faint top-to-bottom gradient for depth.
+                .foregroundStyle(LinearGradient(colors: live ? [Phosphor.lit, Phosphor.lit.opacity(0.78)]
+                                                       : [Color(white: lifted ? 0.76 : 0.47), Color(white: lifted ? 0.62 : 0.36)],
+                                                startPoint: .top, endPoint: .bottom))
+                // Pressed into the cap: a dark edge above, a lit one below.
+                .shadow(color: .black.opacity(0.7), radius: 0, y: -0.8)
+                .shadow(color: .white.opacity(0.12), radius: 0, y: 0.8)
+                .offset(y: pressed ? 1 : (lifted ? -0.5 : 0))
         }
         .frame(width: size, height: size)
-        .contentShape(.circle)
+        .contentShape(.rect(cornerRadius: size * 0.24))
         .onHover { inside in
             hovering = inside
             if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
