@@ -1,4 +1,4 @@
-# Round Table
+# Rogerdat
 
 Native macOS app that runs many Claude Code, Codex and OpenCode agents at once, across several subscriptions, and lets you direct them by voice. See SPEC.md for the design.
 
@@ -11,14 +11,14 @@ xcodegen generate
 ```
 
 ```bash
-xcodebuild -project RoundTable.xcodeproj -scheme RoundTable -derivedDataPath build build
+xcodebuild -project Rogerdat.xcodeproj -scheme Rogerdat -derivedDataPath build build
 ```
 
 ```bash
-open "build/Build/Products/Debug/Round Table.app"
+open "build/Build/Products/Debug/Rogerdat.app"
 ```
 
-Or open `RoundTable.xcodeproj` in Xcode and press Run. `RoundTable.xcodeproj` is generated from `project.yml`; edit that, not the project.
+Or open `Rogerdat.xcodeproj` in Xcode and press Run. `Rogerdat.xcodeproj` is generated from `project.yml`; edit that, not the project.
 
 ## How it's organized
 
@@ -38,24 +38,24 @@ Then message an agent from its card or conversation, type `Rick: look for X` in 
 
 ## Voice (Dispatch)
 
-- Hold **Right Option** to talk; release to send. Works in any app once Accessibility is allowed (menu bar panel → "Allow in all apps…"), otherwise while Round Table is in front.
-- With Round Table in front, your words show in the bottom bar as you speak and the agents you name light up; from any other app, a small pill drops from the menu bar icon instead.
+- Hold **Right Option** to talk; release to send. Works in any app once Accessibility is allowed (menu bar panel → "Allow in all apps…"), otherwise while Rogerdat is in front.
+- With Rogerdat in front, your words show in the bottom bar as you speak and the agents you name light up; from any other app, a small pill drops from the menu bar icon instead.
 - Speech is transcribed on this Mac. Common commands ("Rick, run the tests", "open Ana", "what does Leo want?", "how's everyone?") are handled instantly.
 - Optional brain (sidebar → Dispatch): a subscription and a small model that handles anything else and writes spoken finish summaries. It has no file or command access.
 - Replies use a walkie-talkie voice (can be turned off). Announcement levels: everything / long runs, questions and problems / off.
 
 ## Layout
 
-- `RoundTable/Core/` - models and persistence (`AppStore`), CLI runtime (`AgentRuntime`), thread history and discovery, usage limits, sign-in
-- `RoundTable/Views/` - sidebar and main window, agent board and conversation, sheets, Markdown and image rendering, menu bar
-- `RoundTable/Voice/` - hotkey, speech recognition, Dispatch (command phrases, brain thread, replies), radio voice, menu bar pill
+- `Rogerdat/Core/` - models and persistence (`AppStore`), CLI runtime (`AgentRuntime`), thread history and discovery, usage limits, sign-in
+- `Rogerdat/Views/` - sidebar and main window, agent board and conversation, sheets, Markdown and image rendering, menu bar
+- `Rogerdat/Voice/` - hotkey, speech recognition, Dispatch (command phrases, brain thread, replies), radio voice, menu bar pill
 
-State lives in `~/Library/Application Support/RoundTable/`: `state.json` (subscriptions, projects, agents, Dispatch settings), `activity.jsonl`, `usage.json`, `dispatch-log.jsonl`, and `accounts/` (each added subscription's CLI login folder).
+State lives in `~/Library/Application Support/Rogerdat/`: `state.json` (subscriptions, projects, agents, Dispatch settings), `activity.jsonl`, `usage.json`, `dispatch-log.jsonl`, and `accounts/` (each added subscription's CLI login folder).
 
 ## Debug options
 
 Debug builds read a few environment variables, for testing without touching real data:
 
-- `ROUNDTABLE_DATA_DIR=<folder>` - use another data folder
-- `ROUNDTABLE_DEMO=1` - fake agent statuses and sample messages
-- `ROUNDTABLE_OPEN=<agent name>` - open that agent on launch
+- `ROGERDAT_DATA_DIR=<folder>` - use another data folder
+- `ROGERDAT_DEMO=1` - fake agent statuses and sample messages
+- `ROGERDAT_OPEN=<agent name>` - open that agent on launch

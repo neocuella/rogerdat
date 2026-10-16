@@ -1,4 +1,4 @@
-# Round Table (working name) - Spec v0.1
+# Rogerdat (working name) - Spec v0.1
 
 Native macOS app to run many Claude Code and Codex threads across multiple subscriptions, dispatch work to them by voice, and watch their progress.
 
@@ -20,7 +20,7 @@ Native macOS app to run many Claude Code and Codex threads across multiple subsc
 - Agent name is unique; it is what you say out loud.
 
 ## Accounts
-- Each account lives in `~/Library/Application Support/RoundTable/accounts/<id>/`.
+- Each account lives in `~/Library/Application Support/Rogerdat/accounts/<id>/`.
 - Claude: process env `CLAUDE_CONFIG_DIR=<dir>`; login via `claude auth login`; verify via `claude auth status`.
 - Codex: process env `CODEX_HOME=<dir>`; login via `codex login`.
 - "Add account" creates the dir, runs the login flow (browser OAuth), verifies, marks ready.
@@ -64,7 +64,7 @@ Advanced: per-agent extra allow/deny rules (Claude settings file per agent).
 - Push-to-talk: hold Right Option (global with Accessibility permission). With the app in front, the bottom bar shows the words live with a voice-following glow and named agents get a ring on their card; otherwise a slim pill drops from the menu bar icon.
 - Hearing: SpeechAnalyzer/SpeechTranscriber on device, agent names passed as contextual strings; names matched by sound (Sophia = Sofia).
 - Understanding, in order: (1) fixed command phrases (DispatchParser), instant; (2) the Dispatch brain thread, if set; (3) Apple's on-device model, single intent only. The Chief's words reach agents unchanged unless the brain clarifies them.
-- Dispatch brain: one long-running thread on a chosen subscription with a small model (Claude haiku / Codex gpt-6-luna), private empty folder, no tools; Round Table sends the board each request and a run digest for finish summaries; JSON replies validated against real agents; rotates thread past ~120k tokens; steps aside when signed out or near the limit.
+- Dispatch brain: one long-running thread on a chosen subscription with a small model (Claude haiku / Codex gpt-6-luna), private empty folder, no tools; Rogerdat sends the board each request and a run digest for finish summaries; JSON replies validated against real agents; rotates thread past ~120k tokens; steps aside when signed out or near the limit.
 - Speaking: macOS voices; walkie-talkie effect (band-pass EQ, light distortion, static burst, roger beep) generated in code; replies are radio-style phrases built from real state, or the brain's line.
 - Announcements: on finish (runs over a minute, with brain summary + next step), questions, permission blocks, limits, errors; queued, never over the Chief. Levels: everything / long runs, questions and problems / off.
 - Not yet: Spanish, Focus-mode awareness, confirmations for risky voice actions, create/move/permissions by voice.
@@ -83,6 +83,6 @@ Advanced: per-agent extra allow/deny rules (Claude settings file per agent).
 3. Polish: Foundation Models status summaries, notifications, approval flow refinements, codex app-server, usage tracking.
 
 ## Open decisions
-- App name (working name: Round Table)
+- App name (working name: Rogerdat)
 - Dispatcher voice choice
 - Agent naming: user-defined (default) vs suggested
