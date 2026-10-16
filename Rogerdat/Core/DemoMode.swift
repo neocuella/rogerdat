@@ -23,6 +23,7 @@ extension AppStore {
             usage[account.id] = AccountUsage(fiveHour: UsageWindow(percent: [35, 82, 12][index % 3], resetsAt: soon),
                                              week: UsageWindow(percent: [58, 40, 95][index % 3], resetsAt: later))
         }
+        demoUsageHistory()
         for (index, agent) in agents.enumerated() {
             let rt = runtime(for: agent.id)
             rt.pendingDenials = []
@@ -147,6 +148,34 @@ Should the pricing page use the dark or the light hero variant?
         if let name = ProcessInfo.processInfo.environment["ROGERDAT_DEMO_OPEN"], let agent = agent(named: name) {
             revealRequest = agent.id
         }
+    }
+
+    /// A week of readings for the Usage screen (in memory only): each subscription's previous weekly window
+    /// filling up and resetting part-way back, the current one rising to today's value; the Codex one also
+    /// reset early once (a free reset), and has two free resets on hand.
+    private func demoUsageHistory() {
+        var samples: [UsageSample] = []
+        for account in accounts {
+            guard let week = usage[account.id]?.week, let reset = week.resetsAt else { continue }
+            let previousReset = reset.addingTimeInterval(-7 * 86_400)
+            var t = Date.now.addingTimeInterval(-7 * 86_400)
+            while t < .now {
+                let inCurrent = t >= previousReset
+                let windowStart = inCurrent ? previousReset : previousReset.addingTimeInterval(-7 * 86_400)
+                let progress = t.timeIntervalSince(windowStart) / (Date.now.timeIntervalSince(previousReset) + 1)
+                var percent = inCurrent ? week.percent * min(1, progress) : min(100, 15 + 11 * t.timeIntervalSince(windowStart) / 86_400)
+                if account.provider == .codex, !inCurrent, t > previousReset.addingTimeInterval(-2 * 86_400) { percent = max(3, percent - 60) }
+                samples.append(UsageSample(account: account.id, window: .week, percent: percent.rounded(),
+                                           resetsAt: inCurrent ? reset : previousReset, at: t))
+                t = t.addingTimeInterval(90 * 60)
+            }
+            if account.provider == .codex {
+                let soon = Date.now.addingTimeInterval(12 * 86_400), later = Date.now.addingTimeInterval(24 * 86_400)
+                resetCredits[account.id] = [ResetCredit(title: "Full reset (Weekly + 5 hr)", grantedAt: nil, expiresAt: soon, status: "available"),
+                                            ResetCredit(title: "Full reset (Weekly + 5 hr)", grantedAt: nil, expiresAt: later, status: "available")]
+            }
+        }
+        usageHistory = samples
     }
 
     /// Debug: ROGERDAT_DEMO_LOAD=1 keeps every agent busy, for profiling: long Markdown transcripts,

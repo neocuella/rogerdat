@@ -89,6 +89,20 @@ nonisolated enum UsageParser {
         return (usage, context)
     }
 
+    /// Codex app-server limits (`account/rateLimits/read`, or the `account/rateLimits/updated` notification):
+    /// { primary, secondary: { usedPercent, windowDurationMins, resetsAt }, planType }.
+    static func codex(appServerLimits limits: [String: Any]) -> AccountUsage? {
+        var usage = AccountUsage(plan: limits["planType"] as? String)
+        for key in ["primary", "secondary"] {
+            guard let w = limits[key] as? [String: Any], let pct = (w["usedPercent"] as? NSNumber)?.doubleValue else { continue }
+            let window = UsageWindow(percent: pct, resetsAt: (w["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
+            if ((w["windowDurationMins"] as? NSNumber)?.intValue ?? 300) <= 600 { usage.fiveHour = window } else { usage.week = window }
+        }
+        guard usage.fiveHour != nil || usage.week != nil else { return nil }
+        usage.updated = .now
+        return usage
+    }
+
     /// The newest token_count in a Codex thread file.
     /// The newest token_count, looking only at the end of the file (growing the window if needed).
     static func lastCodexTokenCount(in url: URL) -> [String: Any]? {
@@ -169,4 +183,54 @@ nonisolated final class ThreadFileCache: @unchecked Sendable {
     private var paths: [String: URL] = [:]
     func get(_ key: String) -> URL? { lock.withLock { paths[key] } }
     func set(_ key: String, _ url: URL) { lock.withLock { paths[key] = url } }
+}
+
+/// Asks Codex for a subscription's current limits, without running a turn: a short-lived app-server that
+/// answers `account/rateLimits/read` and quits. Thread files only have limits as of the last turn, which go
+/// stale (a reset passes, a turn fails before reporting).
+enum CodexLimits {
+    static func read(_ account: Account) async -> (AccountUsage, [ResetCredit])? {
+        guard let exe = Shell.resolve("codex") else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: exe)
+        process.arguments = ["app-server", "-c", "mcp_servers={}", "-c", "features.hooks=false"]
+        process.environment = Shell.environment(for: account)
+        let out = Pipe(), input = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = input
+        do { try process.run() } catch { return nil }
+        defer { if process.isRunning { process.terminate() } }
+
+        func send(_ object: [String: Any]) {
+            guard var data = try? JSONSerialization.data(withJSONObject: object) else { return }
+            data.append(UInt8(ascii: "\n"))
+            try? input.fileHandleForWriting.write(contentsOf: data)
+        }
+        var usage: AccountUsage?
+        var credits: [ResetCredit] = []
+        // Never waits long: a Codex that doesn't answer leaves the limits as they were.
+        _ = await finishes(within: .seconds(15)) {
+            send(["id": 1, "method": "initialize",
+                  "params": ["clientInfo": ["name": "rogerdat", "version": "0.1"], "capabilities": NSNull()]])
+            for await line in out.fileHandleForReading.lines {
+                guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      let id = obj["id"] as? Int, obj["method"] == nil else { continue }
+                if id == 1 {
+                    send(["method": "initialized"])
+                    send(["id": 2, "method": "account/rateLimits/read", "params": [String: Any]()])
+                } else if id == 2 {
+                    let result = obj["result"] as? [String: Any]
+                    usage = (result?["rateLimits"] as? [String: Any]).flatMap(UsageParser.codex(appServerLimits:))
+                    // Free resets granted to the account ("Full reset (Weekly + 5 hr)"), each with an expiry.
+                    let list = (result?["rateLimitResetCredits"] as? [String: Any])?["credits"] as? [[String: Any]] ?? []
+                    func date(_ value: Any?) -> Date? { (value as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
+                    credits = list.map { ResetCredit(title: $0["title"] as? String ?? "Reset", grantedAt: date($0["grantedAt"]),
+                                                     expiresAt: date($0["expiresAt"]), status: $0["status"] as? String ?? "") }
+                    return
+                }
+            }
+        }
+        return usage.map { ($0, credits) }
+    }
 }

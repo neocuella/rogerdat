@@ -37,6 +37,12 @@ final class AppStore {
     /// Last known 5-hour / weekly usage per subscription. Persisted in usage.json.
     var usage: [UUID: AccountUsage] = [:]
     @ObservationIgnored private var warnedWindows: Set<String> = []
+    /// Every limit reading of the last 30 days, for the Usage timeline (usage-history.jsonl).
+    var usageHistory: [UsageSample] = []
+    /// Free resets each subscription can still use (Codex), with when they expire.
+    var resetCredits: [UUID: [ResetCredit]] = [:]
+    /// OpenCode's last seven days (it has no limits: sessions, tokens, cost).
+    var openCodeWeek: SpendSummary?
 
     /// Recent events across all agents, newest first. Persisted in activity.jsonl.
     var activity: [ActivityEvent] = []
@@ -61,6 +67,9 @@ final class AppStore {
         load()
         activity = ActivityLog.load(limit: 500)
         usage = UsageStore.load()
+        usageHistory = UsageHistory.thinned(UsageHistory.load())
+        UsageHistory.compact(usageHistory)
+        Task { await recoverCodexHistory() }
         Task { await refreshCodexUsage() }
         notifier.setUp(store: self)
         NotificationCenter.default.addObserver(
@@ -76,7 +85,10 @@ final class AppStore {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, Date.now.timeIntervalSince(self.lastAuthCheck) > 120 else { return }
-                Task { await self.refreshAllAuth() }
+                Task {
+                    await self.refreshAllAuth()
+                    await self.refreshCodexUsage()
+                }
             }
         }
         Task { await tools.refresh() }
@@ -316,6 +328,7 @@ final class AppStore {
     func recordUsage(_ accountID: UUID, _ new: AccountUsage) {
         usage[accountID] = new
         UsageStore.save(usage)
+        logReadings(accountID, new)
         // One heads-up per window when a subscription passes 90% of its 5-hour limit.
         if let five = new.fiveHour, five.current >= 90, let account = account(accountID) {
             let key = "\(accountID)-\(Int(five.resetsAt?.timeIntervalSince1970 ?? 0))"
@@ -327,14 +340,64 @@ final class AppStore {
     }
 
     /// Codex records limits in its thread files; read the newest for each Codex subscription.
+    /// Codex limits: asked of Codex itself (current, with reset times), else read from the newest thread file
+    /// (as of that thread's last turn).
     func refreshCodexUsage() async {
         for account in accounts where account.provider == .codex {
+            if let (fresh, credits) = await CodexLimits.read(account) {
+                recordUsage(account.id, fresh)
+                resetCredits[account.id] = credits
+                continue
+            }
             let home = account.configDir
             if let found = await Task.detached(operation: { UsageParser.latestCodexUsage(codexHome: home) }).value,
                found.updated > (usage[account.id]?.updated ?? .distantPast) {
                 recordUsage(account.id, found)
             }
         }
+    }
+
+    /// Adds a reading to the history when it says something new (a change, or 15 minutes since the last one).
+    private func logReadings(_ accountID: UUID, _ new: AccountUsage) {
+        var added: [UsageSample] = []
+        for (window, reading) in [(UsageSample.Window.fiveHour, new.fiveHour), (.week, new.week)] {
+            guard let reading else { continue }
+            let last = usageHistory.last { $0.account == accountID && $0.window == window }
+            if let last, last.percent == reading.percent, last.resetsAt == reading.resetsAt,
+               Date.now.timeIntervalSince(last.at) < 900 { continue }
+            added.append(UsageSample(account: accountID, window: window, percent: reading.percent,
+                                     resetsAt: reading.resetsAt, at: .now))
+        }
+        usageHistory += added
+        UsageHistory.append(added)
+    }
+
+    /// Codex's readings that aren't in the history yet (its thread files keep them): from before the history
+    /// began, and from Codex used elsewhere (Terminal) while the app was closed. Each scan reads only the files
+    /// changed since the last one.
+    private func recoverCodexHistory() async {
+        for account in accounts where account.provider == .codex {
+            let id = account.id, home = account.configDir
+            let key = "codexHistoryScanned.\(id.uuidString)"
+            let lastScan = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
+            let from = max(lastScan, Date.now.addingTimeInterval(-8 * 86_400))
+            let scanStarted = Date.now
+            let known = Set(usageHistory.filter { $0.account == id }.map { $0.at.timeIntervalSince1970.rounded() })
+            let recovered = await Task.detached {
+                UsageHistory.codexReadings(codexHome: home, account: id, since: from)
+                    .filter { !known.contains($0.at.timeIntervalSince1970.rounded()) }
+            }.value
+            UserDefaults.standard.set(scanStarted, forKey: key)
+            guard !recovered.isEmpty else { continue }
+            usageHistory = UsageHistory.thinned(recovered + usageHistory)
+            UsageHistory.compact(usageHistory)
+        }
+    }
+
+    /// OpenCode's week, read when the Usage screen opens (it runs `opencode stats`).
+    func refreshOpenCodeWeek() async {
+        guard accounts.contains(where: { $0.provider == .opencode }) else { return }
+        openCodeWeek = await UsageHistory.openCodeWeek()
     }
 
     // MARK: Projects

@@ -227,12 +227,6 @@ final class BrainProcess {
     }
 
     private func recordLimits(_ limits: [String: Any]) {
-        var usage = AccountUsage(plan: limits["planType"] as? String)
-        for key in ["primary", "secondary"] {
-            guard let w = limits[key] as? [String: Any], let pct = (w["usedPercent"] as? NSNumber)?.doubleValue else { continue }
-            let window = UsageWindow(percent: pct, resetsAt: (w["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
-            if ((w["windowDurationMins"] as? NSNumber)?.intValue ?? 300) <= 600 { usage.fiveHour = window } else { usage.week = window }
-        }
-        if usage.fiveHour != nil || usage.week != nil { store.recordUsage(account.id, usage) }
+        if let usage = UsageParser.codex(appServerLimits: limits) { store.recordUsage(account.id, usage) }
     }
 }

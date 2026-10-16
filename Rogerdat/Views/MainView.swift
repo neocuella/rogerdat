@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case workspace, activity, agent(UUID), account(UUID), project(UUID), accounts, projects, dispatch
+    case workspace, activity, usage, agent(UUID), account(UUID), project(UUID), accounts, projects, dispatch
 }
 
 struct MainView: View {
@@ -74,6 +74,7 @@ struct MainView: View {
                 Section {
                     Label("Agent Board", systemImage: "rectangle.grid.2x2").tag(SidebarItem.workspace)
                     Label("Activity", systemImage: "waveform.path.ecg").tag(SidebarItem.activity)
+                    Label("Usage", systemImage: "gauge.with.dots.needle.50percent").tag(SidebarItem.usage)
                     Label("Dispatch", systemImage: "antenna.radiowaves.left.and.right").tag(SidebarItem.dispatch)
                 }
             }
@@ -158,6 +159,7 @@ struct MainView: View {
             case "projects": selection = store.projects.first.map { .project($0.id) }
             case "dispatch": selection = .dispatch
             case "activity": selection = .activity
+            case "usage": selection = .usage
             default: break
             }
             // Debug: ROGERDAT_SIDEBAR_HIDDEN=1 starts with the sidebar collapsed, for screenshots.
@@ -251,6 +253,8 @@ struct MainView: View {
                 ProjectsView()
             case .dispatch:
                 DispatchSettingsView()
+            case .usage:
+                UsageView()
             default:
                 ActivityView(selection: $selection)
             }
