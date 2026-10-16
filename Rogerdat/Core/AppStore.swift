@@ -70,7 +70,12 @@ final class AppStore {
         usageHistory = UsageHistory.thinned(UsageHistory.load())
         UsageHistory.compact(usageHistory)
         Task { await recoverCodexHistory() }
-        Task { await refreshCodexUsage() }
+        Task {
+            await refreshCodexUsage()
+            // After the sign-in checks (a signed-out Claude isn't asked).
+            try? await Task.sleep(for: .seconds(5))
+            await refreshClaudeUsage()
+        }
         notifier.setUp(store: self)
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
@@ -87,7 +92,7 @@ final class AppStore {
                 guard let self, Date.now.timeIntervalSince(self.lastAuthCheck) > 120 else { return }
                 Task {
                     await self.refreshAllAuth()
-                    await self.refreshCodexUsage()
+                    await self.refreshLimits()
                 }
             }
         }
@@ -340,6 +345,23 @@ final class AppStore {
     }
 
     /// Codex records limits in its thread files; read the newest for each Codex subscription.
+    /// Every subscription's current limits, asked of its CLI (Codex and Claude both answer without a turn).
+    func refreshLimits() async {
+        await refreshCodexUsage()
+        await refreshClaudeUsage()
+    }
+
+    /// Claude limits from its /usage command: current, whichever app used them (Rogerdat's own turns only
+    /// report what they saw).
+    func refreshClaudeUsage() async {
+        for account in accounts where account.provider == .claude {
+            if case .signedOut = authStates[account.id] { continue }
+            guard var fresh = await ClaudeLimits.read(account) else { continue }
+            fresh.plan = usage[account.id]?.plan
+            recordUsage(account.id, fresh)
+        }
+    }
+
     /// Codex limits: asked of Codex itself (current, with reset times), else read from the newest thread file
     /// (as of that thread's last turn).
     func refreshCodexUsage() async {

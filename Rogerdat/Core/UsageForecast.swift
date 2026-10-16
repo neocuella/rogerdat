@@ -1,14 +1,15 @@
 import Foundation
 
-/// One subscription's row on the Usage timeline: the last and next seven days in 6-hour pills, what happened
-/// (use, resets, early resets) and what's ahead (projected use, running out, the next reset).
+/// One subscription's row on the Usage timeline: its current limit window only, from when it began to its
+/// reset (a week, or five hours for Claude's session), with what's been used so far, what's expected at the
+/// current pace (running out, locked until the reset) and events within it (an early reset, running out).
 nonisolated struct UsageTimeline: Sendable {
     enum Cell: Equatable, Sendable {
-        /// Use that happened (0...1 of the limit), or projected use ahead of now.
+        /// Use so far (0...1 of the limit, by the end of this stretch), or expected use ahead of now.
         case used(Double), projected(Double)
         /// The limit is reached in this stretch; after it, locked until the reset.
         case runsOut, locked
-        /// A new window after the reset: no forecast yet. Or no readings for this stretch.
+        /// No current window known (the last one ended and nothing's been read since); or no data at all.
         case newWindow, noData
     }
     enum MarkerKind: Sendable { case reset, earlyReset, ranOut }
@@ -16,59 +17,58 @@ nonisolated struct UsageTimeline: Sendable {
 
     var cells: [Cell]
     var markers: [Marker]
-    /// Always in what's left: "Runs out Fri 03:24", "~25% left at reset" or "100% left"; then "Resets Fri 11:22".
-    var headline: String
-    var detail: String
+    /// The readout beside the timeline, at most three short lines: what's left now ("99% LEFT"), the forecast
+    /// ("~76% AT RESET", "RUNS OUT SUN 07:25"), and when it resets (or, for an old reading, when it was read).
+    var lines: [Line]
     var warning: Bool
+    /// The window shown: when it began and when it resets (the strip's left and right edges).
+    var start: Date
+    var end: Date
 
-    static let days = 7.0
-    static let hoursPerCell = 6.0
-    static var cellCount: Int { Int(days * 2 * 24 / hoursPerCell) }
+    struct Line: Sendable {
+        enum Style: Sendable { case main, warning, dim }
+        var text: String
+        var style: Style
+    }
 
-    /// The timeline's span: seven days back to seven days ahead.
-    static func span(now: Date = .now) -> ClosedRange<Date> {
-        now.addingTimeInterval(-days * 86_400)...now.addingTimeInterval(days * 86_400)
+    /// Pills per window: a week in 6-hour stretches, a 5-hour session in 15-minute ones.
+    static func cellCount(_ window: UsageSample.Window) -> Int { window == .week ? 28 : 20 }
+    static func length(_ window: UsageSample.Window) -> TimeInterval { window == .week ? 7 * 86_400 : 5 * 3600 }
+    var cellLength: TimeInterval { end.timeIntervalSince(start) / Double(max(1, cells.count)) }
+
+    /// An empty row (OpenCode, which has no limits): the next seven days, nothing in them.
+    static func empty(now: Date = .now) -> UsageTimeline {
+        UsageTimeline(cells: Array(repeating: .noData, count: cellCount(.week)), markers: [], lines: [], warning: false,
+                      start: now, end: now.addingTimeInterval(length(.week)))
     }
 
     /// Builds a row from the readings of one window (weekly, or 5-hour for plans without a weekly limit) and
-    /// the current reading.
-    /// `readAt`: when the current reading came in (said when it's old: Claude only reports with a turn).
+    /// the current reading. `readAt`: when the current reading came in (said when it's old).
     static func build(samples: [UsageSample], current: UsageWindow?, window: UsageSample.Window,
                       readAt: Date? = nil, now: Date = .now) -> UsageTimeline {
-        let span = span(now: now)
-        let cell = hoursPerCell * 3600
-        let sorted = samples.sorted { $0.at < $1.at }
-        let length: TimeInterval = window == .week ? 7 * 86_400 : 5 * 3600
+        let length = length(window), count = cellCount(window)
+        let percent = current?.current ?? 0
+        let resetsAt = current?.resetsAt.flatMap { $0 > now ? $0 : nil }
+        // The current window; when its reset isn't known (it ended, nothing read since), the next stretch.
+        let windowEnd = resetsAt ?? now.addingTimeInterval(length)
+        let windowStart = windowEnd.addingTimeInterval(-length)
+        let cell = length / Double(count)
+        let sorted = samples.filter { $0.at >= windowStart && $0.at <= now }.sorted { $0.at < $1.at }
 
-        // Markers from the readings: each scheduled reset that passed, and drops before one was due
-        // (a reset handed out early, or a free reset used).
-        // (Codex's reported reset time drifts by seconds between readings: times within 30 minutes are one reset.)
+        // Events in this window: a drop before the reset was due (a free reset used, or one handed out), and
+        // running out.
         var markers: [Marker] = []
-        var resets: [Date] = []
-        for reset in sorted.compactMap(\.resetsAt).sorted() where resets.last.map({ reset.timeIntervalSince($0) > 1800 }) ?? true {
-            resets.append(reset)
-        }
-        for at in resets where at < now && span.contains(at) { markers.append(Marker(at: at, kind: .reset)) }
         for (a, b) in zip(sorted, sorted.dropFirst()) {
-            if let due = a.resetsAt, b.at < due.addingTimeInterval(-600), b.percent < a.percent - 5 {
-                markers.append(Marker(at: b.at, kind: .earlyReset))
-            }
+            if b.percent < a.percent - 5 { markers.append(Marker(at: b.at, kind: .earlyReset)) }
             if a.percent < 100, b.percent >= 100 { markers.append(Marker(at: b.at, kind: .ranOut)) }
         }
 
-        // The pace in the current window: from its readings if they span an hour, else the average since it began.
-        let percent = current?.current ?? sorted.last?.percent ?? 0
-        let resetsAt = current?.resetsAt.flatMap { $0 > now ? $0 : nil }
+        // The pace: what's been used over the whole window so far, idle hours and nights included. (A busy
+        // stretch alone, run around the clock, would forecast running out far too soon.)
         var perHour = 0.0
-        if let resetsAt {
-            let inWindow = sorted.filter { $0.resetsAt.map { abs($0.timeIntervalSince(resetsAt)) < 120 } ?? false }
-            if let first = inWindow.first, let last = inWindow.last, last.at.timeIntervalSince(first.at) >= 3600 {
-                perHour = max(0, (last.percent - first.percent) / (last.at.timeIntervalSince(first.at) / 3600))
-            } else {
-                let started = resetsAt.addingTimeInterval(-length)
-                let hours = now.timeIntervalSince(started) / 3600
-                if hours > 0.5 { perHour = percent / hours }
-            }
+        if resetsAt != nil {
+            let hours = now.timeIntervalSince(windowStart) / 3600
+            if hours > 0.25 { perHour = percent / hours }
         }
         let runsOutAt: Date? = {
             guard let resetsAt, percent < 100 else { return percent >= 100 ? now : nil }
@@ -78,50 +78,46 @@ nonisolated struct UsageTimeline: Sendable {
         }()
 
         var cells: [Cell] = []
-        for i in 0..<cellCount {
-            let start = span.lowerBound.addingTimeInterval(Double(i) * cell), end = start.addingTimeInterval(cell)
-            if end <= now {
-                // What happened: the highest reading in this stretch.
-                let inCell = sorted.filter { $0.at >= start && $0.at < end }
-                if let peak = inCell.map(\.percent).max() { cells.append(.used(min(1, peak / 100))) }
-                else { cells.append(.noData) }
-            } else if let resetsAt, start < resetsAt {
-                let mid = max(start, now).addingTimeInterval(min(cell, resetsAt.timeIntervalSince(max(start, now))) / 2)
-                if let runsOutAt, runsOutAt < end {
-                    cells.append(runsOutAt >= start ? .runsOut : .locked)
-                } else {
-                    let projected = percent + perHour * mid.timeIntervalSince(now) / 3600
-                    cells.append(.projected(min(1, projected / 100)))
-                }
+        for i in 0..<count {
+            let start = windowStart.addingTimeInterval(Double(i) * cell), end = start.addingTimeInterval(cell)
+            if resetsAt == nil {
+                cells.append(current == nil ? .noData : .newWindow)
+            } else if start <= now {
+                // Used so far, by the end of this stretch (or now): the latest reading, the window starting at 0.
+                let level = end > now ? percent : (sorted.last { $0.at < end }?.percent ?? 0)
+                cells.append(.used(min(1, level / 100)))
+            } else if let runsOutAt, runsOutAt < end {
+                cells.append(runsOutAt >= start ? .runsOut : .locked)
             } else {
-                cells.append(resetsAt == nil && current == nil ? .noData : .newWindow)
+                let projected = percent + perHour * start.addingTimeInterval(cell / 2).timeIntervalSince(now) / 3600
+                cells.append(.projected(min(1, projected / 100)))
             }
         }
-        if let resetsAt, span.contains(resetsAt), !markers.contains(where: { abs($0.at.timeIntervalSince(resetsAt)) < 1800 }) {
-            markers.append(Marker(at: resetsAt, kind: .reset))
-        }
 
-        var headline: String, detail: String
+        var lines: [Line] = []
+        let resetLine = resetsAt.map { Line(text: "RESETS \(Self.when($0, now: now))", style: .dim) }
+            ?? Line(text: "NEXT RESET UNKNOWN", style: .dim)
+        let stale = readAt.map { now.timeIntervalSince($0) > 3600 } ?? false
         if current == nil && sorted.isEmpty {
-            headline = "No readings yet"
-            detail = "Shows after its next turn"
-        } else if let runsOutAt {
-            headline = runsOutAt <= now ? "Out until reset" : "Runs out \(Self.when(runsOutAt, now: now))"
-            detail = resetsAt.map { "Resets \(Self.when($0, now: now))" } ?? ""
-        } else if let resetsAt, perHour > 0.01 {
-            let usedAtReset = min(100, percent + perHour * resetsAt.timeIntervalSince(now) / 3600)
-            headline = "~\(Int((100 - usedAtReset).rounded()))% left at reset"
-            detail = "\(Int((100 - percent).rounded()))% left · resets \(Self.when(resetsAt, now: now))"
-        } else if let resetsAt {
-            // No use yet in this window: nothing to project, so what's left.
-            headline = "\(Int((100 - percent).rounded()))% left"
-            detail = "Resets \(Self.when(resetsAt, now: now))"
+            lines = [Line(text: "NO READINGS", style: .main), Line(text: "NOT CHECKED YET", style: .dim)]
         } else {
-            headline = "\(Int((100 - percent).rounded()))% left"
-            detail = "Reset time unknown"
-        }
-        if let readAt, now.timeIntervalSince(readAt) > 3600, !detail.isEmpty {
-            detail += " · read \(Self.when(readAt, now: now))"
+            if let runsOutAt, runsOutAt <= now {
+                lines.append(Line(text: "OUT UNTIL RESET", style: .warning))
+            } else {
+                lines.append(Line(text: "\(Int((100 - percent).rounded()))% LEFT", style: .main))
+            }
+            if let runsOutAt, runsOutAt > now {
+                lines.append(Line(text: "RUNS OUT \(Self.when(runsOutAt, now: now))", style: .warning))
+                lines.append(resetLine)
+            } else if let resetsAt, perHour > 0.01 {
+                let usedAtReset = min(100, percent + perHour * resetsAt.timeIntervalSince(now) / 3600)
+                lines.append(Line(text: "~\(Int((100 - usedAtReset).rounded()))% AT RESET", style: .dim))
+                lines.append(resetLine)
+            } else {
+                // No use yet in this window: nothing to project.
+                lines.append(resetLine)
+                if stale, let readAt { lines.append(Line(text: "READ \(Self.when(readAt, now: now))", style: .dim)) }
+            }
         }
         // One marker per event: repeats of the same kind within 30 minutes (back-to-back readings) merge.
         var merged: [Marker] = []
@@ -130,16 +126,17 @@ nonisolated struct UsageTimeline: Sendable {
             merged.append(marker)
         }
         markers = merged
-        return UsageTimeline(cells: cells, markers: markers, headline: headline, detail: detail,
-                             warning: runsOutAt != nil)
+        return UsageTimeline(cells: cells, markers: markers, lines: lines, warning: runsOutAt != nil,
+                             start: windowStart, end: windowEnd)
     }
 
     /// "12:37", "Fri 03:24" or "Oct 24": as close as it needs to be.
     static func when(_ date: Date, now: Date = .now) -> String {
         let calendar = Calendar.current
-        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) }
+        // In the Mac's own clock (12- or 24-hour): "5:29 PM" or "17:29".
+        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
         if date.timeIntervalSince(now) < 6 * 86_400 {
-            return date.formatted(.dateTime.weekday(.abbreviated).hour(.twoDigits(amPM: .omitted)).minute())
+            return date.formatted(.dateTime.weekday(.abbreviated)) + " " + date.formatted(date: .omitted, time: .shortened)
         }
         return date.formatted(.dateTime.month(.abbreviated).day())
     }

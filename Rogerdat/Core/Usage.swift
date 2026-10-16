@@ -16,6 +16,9 @@ nonisolated struct UsageWindow: Codable, Hashable, Sendable {
 nonisolated struct AccountUsage: Codable, Hashable, Sendable {
     var fiveHour: UsageWindow?
     var week: UsageWindow?
+    /// Weekly caps on one model only (Claude: "Current week (Fable)", "(Sonnet only)"), by model name. Not the
+    /// subscription's main limit: a plan can have these and no all-models weekly limit at all.
+    var modelWeeks: [String: UsageWindow]?
     var plan: String?
     var updated = Date()
 }
@@ -41,11 +44,11 @@ nonisolated enum UsageParser {
             return UsageWindow(percent: value <= 1 ? value * 100 : value,
                                resetsAt: (raw["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) })
         }
-        // The full list of windows is the whole picture: a plan without a weekly limit leaves seven_day out,
-        // so a weekly value saved earlier is cleared and its battery isn't shown.
+        // Turns don't always carry the weekly window even on plans that have one (its /usage does), so a
+        // weekly value from /usage is kept when a turn leaves it out.
         if let windows = info["unifiedWindows"] as? [String: Any] {
-            usage.fiveHour = window(windows["five_hour"] as? [String: Any])
-            usage.week = window(windows["seven_day"] as? [String: Any])
+            usage.fiveHour = window(windows["five_hour"] as? [String: Any]) ?? usage.fiveHour
+            usage.week = window(windows["seven_day"] as? [String: Any]) ?? usage.week
         }
         if let w = window(info) {
             switch info["rateLimitType"] as? String {
@@ -232,5 +235,70 @@ enum CodexLimits {
             }
         }
         return usage.map { ($0, credits) }
+    }
+}
+
+/// Asks Claude Code for a subscription's current limits, without a model turn: its `/usage` command runs
+/// locally in print mode (no tokens, no saved session) and reads them from claude.ai. Use from anywhere (the
+/// Claude app, Terminal) counts, unlike the limits that arrive with Rogerdat's own turns.
+enum ClaudeLimits {
+    static func read(_ account: Account) async -> AccountUsage? {
+        guard let exe = Shell.resolve("claude") else { return nil }
+        // Always from one private folder: Claude keeps a (small) folder per working directory.
+        let folder = AppStore.supportDirectory.appendingPathComponent("usage-check", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let r = await Shell.run(exe, ["-p", "/usage", "--no-session-persistence", "--output-format", "json"],
+                                env: Shell.environment(for: account), cwd: folder.path, timeout: 30)
+        guard let json = try? JSONSerialization.jsonObject(with: Data(r.stdout.utf8)) as? [String: Any],
+              json["is_error"] as? Bool != true, let text = json["result"] as? String else { return nil }
+        return parse(text)
+    }
+
+    /// "Current session: 14% used · resets Oct 16 at 5:29pm (America/Asuncion)", and weekly lines:
+    /// "Current week (all models)" is the subscription's weekly limit; "Current week (Fable)" or
+    /// "(Sonnet only)" is a cap on that model alone, kept apart.
+    static func parse(_ text: String, now: Date = .now) -> AccountUsage? {
+        var usage = AccountUsage()
+        for line in text.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            guard let match = line.firstMatch(of: /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)% used(?:\s*·\s*resets\s+(.+?))?(?:\s*\(([^)]+)\))?$/),
+                  let percent = Double(match.3) else { continue }
+            let reset = match.4.flatMap { resetDate(String($0), zone: match.5.map(String.init), now: now) }
+            let window = UsageWindow(percent: percent, resetsAt: reset)
+            let scope = match.2.map { String($0).trimmingCharacters(in: .whitespaces) }
+            if match.1 == "session" {
+                usage.fiveHour = window
+            } else if scope == nil || scope?.lowercased() == "all models" {
+                usage.week = window
+            } else if let scope {
+                let model = scope.replacingOccurrences(of: " only", with: "", options: .caseInsensitive)
+                usage.modelWeeks = (usage.modelWeeks ?? [:]).merging([model: window]) { _, new in new }
+            }
+        }
+        guard usage.fiveHour != nil || usage.week != nil else { return nil }
+        usage.updated = now
+        return usage
+    }
+
+    /// "Oct 16 at 5:29pm", "Oct 19 at 8pm" or "5:29pm", in the given time zone; the next such moment.
+    static func resetDate(_ raw: String, zone: String?, now: Date) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
+        formatter.defaultDate = now
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = formatter.timeZone
+        let text = raw.replacingOccurrences(of: "am", with: "AM").replacingOccurrences(of: "pm", with: "PM")
+        for format in ["MMM d 'at' h:mma", "MMM d 'at' ha", "MMM d, yyyy 'at' h:mma", "h:mma", "ha"] {
+            formatter.dateFormat = format
+            guard var date = formatter.date(from: text) else { continue }
+            if !format.contains("MMM") {
+                // A time alone: today, or tomorrow if it has passed.
+                if date < now { date = calendar.date(byAdding: .day, value: 1, to: date) ?? date }
+            } else if !format.contains("yyyy"), date < now.addingTimeInterval(-86_400) {
+                date = calendar.date(byAdding: .year, value: 1, to: date) ?? date
+            }
+            return date
+        }
+        return nil
     }
 }
