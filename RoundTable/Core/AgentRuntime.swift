@@ -538,21 +538,16 @@ final class AgentRuntime {
         }
 
         let reader = Task {
-            do {
-                for try await line in out.fileHandleForReading.bytes.lines
-                where self.generation == launchGeneration {
-                    onLine(line)
-                }
-            } catch {}
+            for await line in out.fileHandleForReading.lines where self.generation == launchGeneration {
+                onLine(line)
+            }
         }
         readerTask = reader
         Task {
-            do {
-                for try await line in err.fileHandleForReading.bytes.lines {
-                    self.stderrTail.append(line)
-                    if self.stderrTail.count > 20 { self.stderrTail.removeFirst() }
-                }
-            } catch {}
+            for await line in err.fileHandleForReading.lines {
+                self.stderrTail.append(line)
+                if self.stderrTail.count > 20 { self.stderrTail.removeFirst() }
+            }
         }
 
         process.terminationHandler = { proc in

@@ -136,11 +136,9 @@ final class BrainProcess {
         generation += 1
         let myGeneration = generation
         Task {
-            do {
-                for try await line in out.fileHandleForReading.bytes.lines where self.generation == myGeneration {
-                    self.handle(line)
-                }
-            } catch {}
+            for await line in out.fileHandleForReading.lines where self.generation == myGeneration {
+                self.handle(line)
+            }
             if self.generation == myGeneration { self.stop() }
         }
         do { try process.run() } catch { return false }

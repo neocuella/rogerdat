@@ -63,6 +63,33 @@ final class AppStore {
         Task { for agent in agents where agent.sessionID != nil { await refreshThreadTitle(agent.id) } }
         #if DEBUG
         if ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO"] != nil { applyDemoStatuses() }
+        #if DEBUG
+        // Debug: ROUNDTABLE_SEND=<name>:<message> sends that agent a message once the Dispatch brain is up,
+        // and prints how the turn ended (stdout).
+        if let spec = ProcessInfo.processInfo.environment["ROUNDTABLE_SEND"], let colon = spec.firstIndex(of: ":"),
+           let agent = agent(named: String(spec[..<colon])) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(10))
+                let rt = runtime(for: agent.id)
+                let start = Date()
+                rt.send(String(spec[spec.index(after: colon)...]))
+                while rt.status == .working, Date().timeIntervalSince(start) < 120 { try? await Task.sleep(for: .milliseconds(250)) }
+                print("SEND \(agent.name): \(rt.status) after \(Int(Date().timeIntervalSince(start)))s, last: \(rt.transcript.last?.text.prefix(120) ?? "")")
+                fflush(stdout)
+            }
+        }
+        // Debug: ROUNDTABLE_DEMO_PICK=<name> opens that agent into the first empty bay, as the bay's picker does.
+        if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_DEMO_PICK"], let agent = agent(named: name) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                setOnWorkspace(agent.id, false)
+                let taken = Set(agents.filter(\.isOnWorkspace).compactMap(\.boardSlot))
+                setOnWorkspace(agent.id, true, slot: (0..<6).first { !taken.contains($0) })
+                print("PICK done: \(name) slot \(self.agent(agent.id)?.boardSlot.map(String.init) ?? "nil")")
+                fflush(stdout)
+            }
+        }
+        #endif
         #endif
     }
 
@@ -315,9 +342,12 @@ final class AppStore {
     /// Opens a card in the first free slot (or `slot`, if given and free), or closes it and frees its slot.
     func setOnWorkspace(_ id: UUID, _ open: Bool, slot: Int? = nil) {
         guard agent(id)?.isOnWorkspace != open else { return }
+        // Decided before the change: reading `agents` inside updateAgent's closure, while one of them is
+        // being changed, is an exclusive-access conflict (it crashed when picking an agent from an empty bay).
+        let free = open ? slot.flatMap { s in agents.contains { $0.boardSlot == s && $0.isOnWorkspace } ? nil : s } : nil
         updateAgent(id) {
             $0.onWorkspace = open
-            $0.boardSlot = open ? slot.flatMap { s in agents.contains { $0.boardSlot == s && $0.isOnWorkspace } ? nil : s } : nil
+            $0.boardSlot = free
         }
         assignBoardSlots()
         if !open && expandedAgentID == id { expandedAgentID = nil }
