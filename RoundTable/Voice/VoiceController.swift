@@ -108,6 +108,17 @@ final class VoiceController {
                 show()
             }
         }
+        if ProcessInfo.processInfo.environment["ROUNDTABLE_MIC_QUICKSTOP"] != nil {
+            // Debug: start the microphone and stop it at once (no audio fed), and time the stop.
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                do { try await listener.start(contextualStrings: []) } catch { print("MIC start failed: \(error)") }
+                let start = Date()
+                let text = await listener.stop()
+                print("MIC stop took \(String(format: "%.1f", Date().timeIntervalSince(start)))s, text '\(text)'")
+                fflush(stdout)
+            }
+        }
         if let path = ProcessInfo.processInfo.environment["ROUNDTABLE_STT_TEST"] {
             dispatcher.dryRun = true
             Task {
@@ -210,7 +221,16 @@ final class VoiceController {
     // MARK: Flow
 
     private func begin(byClick: Bool = false) {
-        guard phase == .idle || phase == .replying || isError else { return }
+        // Talking again while Dispatch is still thinking starts over; the old answer is dropped.
+        guard phase == .idle || phase == .replying || phase == .thinking || isError else { return }
+        turn += 1
+        // A microphone start that never came back is still pending; starting another would collide with it.
+        if micStartAbandoned {
+            phase = .error(Self.micStuckMessage)
+            show()
+            scheduleHide(after: 5)
+            return
+        }
         listeningByClick = byClick
         voice.stop()
         voice.keyUp()
@@ -225,8 +245,16 @@ final class VoiceController {
         show()
         let askingForMic = AVAudioApplication.shared.recordPermission == .undetermined
         startTask = Task {
+            // The previous recording may still be closing (a few seconds at most): wait for it first.
+            while listenerStopping { try? await Task.sleep(for: .milliseconds(50)) }
             do {
                 try await listener.start(contextualStrings: store.agents.map(\.name) + ["Dispatch", "Chief"])
+                // Given up on (see finish): the Chief has already been told; just let go of the microphone.
+                if micStartAbandoned {
+                    micStartAbandoned = false
+                    await listener.cancel()
+                    return
+                }
                 if case .preparing = phase { phase = .listening }
                 // The system's permission dialog takes the key and mouse while it's up, so the release
                 // never reaches the app and it would keep recording. Start over once it's answered.
@@ -240,6 +268,7 @@ final class VoiceController {
                 // Let go during startup without the release arriving (any other reason): finish now.
                 if phase == .listening, !listeningByClick, !Self.talkKeyIsDown { finish() }
             } catch {
+                if micStartAbandoned { micStartAbandoned = false; return }
                 phase = .error(error.localizedDescription)
                 scheduleHide(after: 4)
             }
@@ -250,28 +279,42 @@ final class VoiceController {
         guard phase == .listening || isPreparing else { return }
         phase = .thinking
         let starting = startTask
+        let myTurn = turn
         Task {
             // A quick click can let go before the microphone has finished starting: wait for it, so the
-            // audio engine is never stopped while it's being set up (that crashed in Core Audio).
-            await starting?.value
+            // audio engine is never stopped while it's being set up (that crashed in Core Audio). But not
+            // forever: if macOS never answers the microphone request (after a rebuild changes the app's
+            // signature, it can hang with no dialog), say so instead of "thinking" endlessly.
+            if let starting, !(await finishes(within: .seconds(8), { await starting.value })) {
+                guard turn == myTurn else { return }
+                micStartAbandoned = true
+                phase = .error(Self.micStuckMessage)
+                scheduleHide(after: 6)
+                return
+            }
+            listenerStopping = true
             let text = await listener.stop()
+            listenerStopping = false
+            // The Chief started talking again meanwhile: this answer is no longer wanted.
+            guard turn == myTurn else { return }
             heard = text
             if text.isEmpty {
                 reply = "10-9, Chief? Didn't catch that."
                 phase = .replying
                 applyVoiceSettings()
                 await voice.speak(reply)
-                scheduleHide(after: 1.2)
+                if turn == myTurn { scheduleHide(after: 1.2) }
                 return
             }
             let outcome = await dispatcher.handle(text)
+            guard turn == myTurn else { return }
             reply = outcome.reply
             action = outcome.action
             if !outcome.targets.isEmpty { highlighted = Set(outcome.targets) }
             phase = .replying
             applyVoiceSettings()
             await voice.speak(outcome.reply)
-            scheduleHide(after: 1.5)
+            if turn == myTurn { scheduleHide(after: 1.5) }
         }
     }
 
@@ -286,6 +329,17 @@ final class VoiceController {
         hide()
         drainAnnouncements()
     }
+
+    /// Counts talk starts, so a reply that arrives after the Chief started talking again is dropped.
+    @ObservationIgnored private var turn = 0
+    /// The microphone is closing after a recording (a new one waits for it).
+    @ObservationIgnored private var listenerStopping = false
+
+    /// The microphone start was given up on and hasn't come back yet.
+    @ObservationIgnored private var micStartAbandoned = false
+
+    private static let micStuckMessage = "The microphone didn't start. Quit and reopen Round Table, and check "
+        + "System Settings → Privacy & Security → Microphone."
 
     /// Right Option or the mouse button (on the talk key) is physically down right now.
     private static var talkKeyIsDown: Bool {

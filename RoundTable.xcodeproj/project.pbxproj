@@ -16,6 +16,7 @@
 		1405E89B32A977BB5C7AACFB /* CodexDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953F423E2F1F9188887559A9 /* CodexDatabase.swift */; };
 		158455C1F4EBAD8B86D98C61 /* LCDTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 233FF1369778EC73B6940737 /* LCDTextField.swift */; };
 		1ABCD165FF14ED4BEDAA512C /* DepartureMono-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = F0A4682961AC168E0EFB7971 /* DepartureMono-Regular.otf */; };
+		2161014A9C81F733A559D769 /* Deadline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001699702268FBAFCC494EAD /* Deadline.swift */; };
 		239A4FCAA6EC685481BF6C1B /* Usage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C66E0E774940421C8C28046A /* Usage.swift */; };
 		379A0FCC77E13C9E4B2FA306 /* NewAgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43F42C83DD09A4D02F6698B /* NewAgentSheet.swift */; };
 		403047378736BB362A01AE27 /* Dispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 905C0534AB5758433AC5BC17 /* Dispatcher.swift */; };
@@ -64,6 +65,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		001699702268FBAFCC494EAD /* Deadline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Deadline.swift; sourceTree = "<group>"; };
 		120514D8E9228A8D40322214 /* DispatchParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchParser.swift; sourceTree = "<group>"; };
 		14DA0CEC560A2A5779BBC90C /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
 		1877F190204752F987D51C88 /* BrainProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainProcess.swift; sourceTree = "<group>"; };
@@ -187,6 +189,7 @@
 			children = (
 				FBD6A3A023308CE5027EF98C /* AppGuide.swift */,
 				1877F190204752F987D51C88 /* BrainProcess.swift */,
+				001699702268FBAFCC494EAD /* Deadline.swift */,
 				B9D690F88F94437FD3A0DBD2 /* DispatchBrain.swift */,
 				905C0534AB5758433AC5BC17 /* Dispatcher.swift */,
 				99AE1A34DDD41A35123DCE0A /* DispatchMemory.swift */,
@@ -324,6 +327,7 @@
 				5D0B88F8B351F1614F3DDEC0 /* CRT.metal in Sources */,
 				1405E89B32A977BB5C7AACFB /* CodexDatabase.swift in Sources */,
 				F46647039E0ACA7CE37F1BEB /* Components.swift in Sources */,
+				2161014A9C81F733A559D769 /* Deadline.swift in Sources */,
 				41C653933F33817B44412A4C /* DemoMode.swift in Sources */,
 				8D2DE9996A02C02EBBE44BB3 /* Diagnostics.swift in Sources */,
 				DB1C078C2665AFF58FBF5489 /* DispatchBrain.swift in Sources */,

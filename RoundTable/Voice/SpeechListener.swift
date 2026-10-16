@@ -108,8 +108,14 @@ final class SpeechListener {
         engine = nil
         inputBuilder?.finish()
         inputBuilder = nil
-        try? await analyzer?.finalizeAndFinishThroughEndOfInput()
-        await resultsTask?.value
+        // Finishing the analysis can hang for good when no audio ever reached it (let go right after the
+        // microphone started, e.g. while the permission dialog was up): give it a few seconds, then cut it off.
+        if let analyzer, !(await finishes(within: .seconds(3), { try? await analyzer.finalizeAndFinishThroughEndOfInput() })) {
+            await analyzer.cancelAndFinishNow()
+        }
+        if let resultsTask, !(await finishes(within: .seconds(2), { await resultsTask.value })) {
+            resultsTask.cancel()
+        }
         analyzer = nil
         resultsTask = nil
         return (finalized + volatile).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -122,7 +128,7 @@ final class SpeechListener {
         engine = nil
         inputBuilder?.finish()
         inputBuilder = nil
-        await analyzer?.cancelAndFinishNow()
+        if let analyzer { _ = await finishes(within: .seconds(2), { await analyzer.cancelAndFinishNow() }) }
         resultsTask?.cancel()
         analyzer = nil
         resultsTask = nil
