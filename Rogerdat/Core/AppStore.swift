@@ -146,6 +146,22 @@ final class AppStore {
         return rt
     }
 
+    /// Bumped to bring the main window forward on the Agent Board (the menu bar panel's main key).
+    var boardRequest = 0
+
+    func openBoard() {
+        boardRequest += 1
+        MainWindow.bringToFront()
+    }
+
+    /// Bumped to bring the main window forward on Usage.
+    var usageRequest = 0
+
+    func openUsage() {
+        usageRequest += 1
+        MainWindow.bringToFront()
+    }
+
     /// Brings the main window forward with this agent open.
     func reveal(_ id: UUID) {
         revealRequest = id

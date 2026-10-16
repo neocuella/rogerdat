@@ -15,10 +15,20 @@ struct RogerdatApp: App {
 
     var body: some Scene {
         Window("Rogerdat", id: "main") {
-            MainView()
+            Group {
+                #if DEBUG
+                // Debug: ROGERDAT_DEMO_PANEL=1 shows the menu bar panel in the main window, for screenshots.
+                if ProcessInfo.processInfo.environment["ROGERDAT_DEMO_PANEL"] != nil {
+                    MenuBarView().fixedSize().background(.background)
+                } else {
+                    MainView().frame(minWidth: 820, minHeight: 520)
+                }
+                #else
+                MainView().frame(minWidth: 820, minHeight: 520)
+                #endif
+            }
                 .environment(store)
                 .environment(voice)
-                .frame(minWidth: 820, minHeight: 520)
                 // The radio's phosphor green is the app's accent: links, selections, toggles, prominent buttons.
                 .tint(Phosphor.accent)
         }

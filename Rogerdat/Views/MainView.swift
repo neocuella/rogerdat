@@ -192,6 +192,14 @@ struct MainView: View {
                 store.visibleAgentID = nil
             }
         }
+        .onChange(of: store.usageRequest) {
+            store.expandedAgentID = nil
+            selection = .usage
+        }
+        .onChange(of: store.boardRequest) {
+            store.expandedAgentID = nil
+            selection = .workspace
+        }
         .onChange(of: store.expandedAgentID) {
             if let id = store.expandedAgentID {
                 if selection != .agent(id) { selection = .agent(id) }

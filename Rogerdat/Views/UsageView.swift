@@ -527,7 +527,7 @@ private struct TimelineStrip: View {
 }
 
 /// Faint horizontal lines across the panel, like a small LCD.
-private struct Scanlines: View {
+struct Scanlines: View {
     var body: some View {
         Canvas { context, size in
             var y: CGFloat = 0
