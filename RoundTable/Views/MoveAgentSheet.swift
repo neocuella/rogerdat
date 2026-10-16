@@ -92,7 +92,7 @@ struct MoveAgentSheet: View {
         let limited = agents.contains { store.runtime(for: $0.id).status == .rateLimited }
         return HStack(spacing: 10) {
             Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                .foregroundStyle(selected ? Color.accentColor : .secondary)
+                .foregroundStyle(selected ? Phosphor.accent : .secondary)
             Image(systemName: account.provider.symbol).frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
                 Text(account.label).fontWeight(.medium)

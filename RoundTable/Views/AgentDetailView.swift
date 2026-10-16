@@ -65,6 +65,7 @@ struct AgentDetailView: View {
                             }
                             keys(agent, rt)
                         }
+                        .topBarTrailingEdge()
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -216,7 +217,7 @@ struct AgentDetailView: View {
 
 struct TranscriptRow: View {
     var item: TranscriptItem
-    var tint: Color = .accentColor
+    var tint: Color = Phosphor.accent
 
     var body: some View {
         switch item.kind {
@@ -228,7 +229,7 @@ struct TranscriptRow: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(tint.opacity(0.16), in: .rect(cornerRadius: 16))
+                        .background(Phosphor.lit.opacity(0.16), in: .rect(cornerRadius: 16))
                     if !item.detail.isEmpty {
                         Text(item.detail).font(.caption2).foregroundStyle(.secondary)
                     }

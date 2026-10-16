@@ -106,7 +106,7 @@ private struct VoiceStatusRow: View {
                 HStack {
                     Text("Works only while Round Table is in front.").font(.caption).foregroundStyle(.secondary)
                     Button("Allow in all apps…") { voice.requestAccessibility() }
-                        .buttonStyle(.link).font(.caption)
+                        .buttonStyle(.phosphorLink).font(.caption)
                 }
             }
             if let note = voice.modelNote {

@@ -3,12 +3,16 @@ import SwiftUI
 
 // MARK: Theme
 
-/// Agent identity colors. Kept away from the status colors (orange, purple, red, green, gray)
-/// so an agent's color is never mistaken for a status.
+/// Agent identity colors: shades of the radio's phosphor green, so every screen stays in one palette. Kept
+/// away from the warning colors (amber, red) so an agent's color is never mistaken for a problem.
 enum AgentPalette {
-    static let colors: [Color] = [.blue, .teal, .indigo, .cyan, .mint,
-                                  Color(red: 0.42, green: 0.50, blue: 0.62)]
-    static let names = ["Blue", "Teal", "Indigo", "Cyan", "Mint", "Slate"]
+    static let colors: [Color] = [Phosphor.lit,
+                                  Color(red: 0.45, green: 0.95, blue: 0.72),   // mint
+                                  Color(red: 0.84, green: 0.96, blue: 0.38),   // lime
+                                  Color(red: 0.30, green: 0.80, blue: 0.56),   // sea
+                                  Color(red: 0.68, green: 0.76, blue: 0.38),   // olive
+                                  Color(red: 0.58, green: 0.72, blue: 0.58)]   // sage
+    static let names = ["Phosphor", "Mint", "Lime", "Sea", "Olive", "Sage"]
     static var count: Int { colors.count }
 }
 
@@ -20,12 +24,13 @@ extension AgentConfig {
 extension AgentStatus {
     var color: Color {
         switch self {
+        // As the cards' LEDs: lit green working, amber needs the Chief, red a problem (a limit included).
         case .idle: .secondary
-        case .working: .blue
+        case .working: Phosphor.lit
         case .needsYou: .orange
-        case .done: .green
+        case .done: Phosphor.accent
         case .error: .red
-        case .rateLimited: .purple
+        case .rateLimited: .red
         case .interrupted: .gray
         }
     }
@@ -251,13 +256,14 @@ final class GlowLayerView: NSView {
         var breathe: (CGFloat, CGFloat)
     }
 
-    private static let violet = NSColor(red: 0.62, green: 0.38, blue: 1, alpha: 1)
-    private static let teal = NSColor(red: 0.2, green: 0.78, blue: 0.82, alpha: 1)
-    private static let blue = NSColor(red: 0.3, green: 0.5, blue: 1, alpha: 1)
+    // Phosphor greens.
+    private static let bright = NSColor(red: 0.62, green: 1.0, blue: 0.42, alpha: 1)
+    private static let mint = NSColor(red: 0.35, green: 0.9, blue: 0.62, alpha: 1)
+    private static let deep = NSColor(red: 0.2, green: 0.6, blue: 0.26, alpha: 1)
     private static let lobes = [
-        Lobe(color: violet, width: 0.6, height: 1, from: 0.38, to: 0.26, breathe: (0.75, 1)),
-        Lobe(color: teal, width: 0.5, height: 1.15, from: 0.44, to: 0.56, breathe: (1.05, 0.8)),
-        Lobe(color: blue, width: 0.55, height: 0.9, from: 0.76, to: 0.64, breathe: (0.8, 1.05)),
+        Lobe(color: bright, width: 0.6, height: 1, from: 0.38, to: 0.26, breathe: (0.75, 1)),
+        Lobe(color: mint, width: 0.5, height: 1.15, from: 0.44, to: 0.56, breathe: (1.05, 0.8)),
+        Lobe(color: deep, width: 0.55, height: 0.9, from: 0.76, to: 0.64, breathe: (0.8, 1.05)),
     ]
 
     private var builtSize: CGSize = .zero
@@ -313,7 +319,7 @@ final class GlowLayerView: NSView {
         }
 
         let rim = CAGradientLayer()
-        rim.colors = [NSColor.clear, Self.violet, Self.teal, Self.blue, NSColor.clear].map(\.cgColor)
+        rim.colors = [NSColor.clear, Self.bright, Self.mint, Self.deep, NSColor.clear].map(\.cgColor)
         rim.startPoint = CGPoint(x: 0, y: 0.5)
         rim.endPoint = CGPoint(x: 1, y: 0.5)
         rim.opacity = 0.8
@@ -360,4 +366,20 @@ final class GlowLayerView: NSView {
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         return animation
     }
+}
+
+// MARK: Link button
+
+/// A text button in the accent green. macOS's own link style ignores the app's tint and stays system blue.
+struct PhosphorLinkStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Phosphor.accent)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(.rect)
+    }
+}
+
+extension ButtonStyle where Self == PhosphorLinkStyle {
+    static var phosphorLink: PhosphorLinkStyle { PhosphorLinkStyle() }
 }

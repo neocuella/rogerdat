@@ -16,7 +16,23 @@ struct MainView: View {
     @State private var importingProject = false
     /// The workspace grid is the main view, so the sidebar starts hidden once agents exist.
     @State private var columns: NavigationSplitViewVisibility = .all
+    /// The window is in full screen: no window buttons, so the sidebar key moves into the sidebar's own top row.
+    @State private var fullScreen = false
+    /// The screen on show has a title plate, which carries the sidebar key.
+    @State private var titleCarriesKey = false
     @Environment(\.openWindow) private var openWindow
+
+    private static func isMainWindow(_ object: Any?) -> Bool {
+        ((object as? NSWindow)?.identifier?.rawValue ?? "").hasPrefix("main")
+    }
+
+    private func toggleSidebar() {
+        withAnimation(.smooth(duration: 0.25)) { columns = columns == .detailOnly ? .all : .detailOnly }
+    }
+
+    private var sidebarButton: some View {
+        SidebarButton(visible: columns != .detailOnly, toggle: toggleSidebar)
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -60,20 +76,40 @@ struct MainView: View {
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 260)
             .toolbar(removing: .sidebarToggle)
+            // Full screen has no window buttons, so the sidebar's top row would sit empty: the sidebar key
+            // moves there, level with the board's plate. (In full screen macOS puts the sidebar's primary
+            // action at the row's leading edge; its navigation slot lands past the sidebar instead.)
+            .toolbar {
+                // In line with the sidebar's headers. With the sidebar closed the key travels with the title
+                // plate instead (RadioTopBar), so this slot is left empty.
+                if fullScreen {
+                    ToolbarItem(placement: .primaryAction) {
+                        if columns != .detailOnly { sidebarButton.padding(.leading, 7.5) }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.sidebarVisible, columns != .detailOnly)
-                // Our own sidebar button: the system one is a wide glass capsule set apart from the window
-                // buttons; this one is a small rounded square that sits right next to them.
+                .environment(\.fullScreen, fullScreen)
+                // Screens with a title plate carry the sidebar key next to it (RadioTopBar), so the gap between
+                // them is exact; the others (the welcome screen) get it on its own here.
+                .environment(\.toggleSidebar, toggleSidebar)
+                .onPreferenceChange(TitleCarriesSidebarKey.self) { titleCarriesKey = $0 }
                 .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        SidebarButton(visible: columns != .detailOnly) {
-                            withAnimation(.smooth(duration: 0.25)) { columns = columns == .detailOnly ? .all : .detailOnly }
-                        }
+                    if !titleCarriesKey && !(fullScreen && columns != .detailOnly) {
+                        ToolbarItem(placement: .navigation) { sidebarButton }
+                            .sharedBackgroundVisibility(.hidden)
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) {
+            if Self.isMainWindow($0.object) { fullScreen = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
+            if Self.isMainWindow($0.object) { fullScreen = false }
         }
         .sheet(isPresented: Binding(get: { store.editingAgentID != nil },
                                     set: { if !$0 { store.editingAgentID = nil } })) {
@@ -118,6 +154,14 @@ struct MainView: View {
             case "dispatch": selection = .dispatch
             case "activity": selection = .activity
             default: break
+            }
+            // Debug: ROUNDTABLE_SIDEBAR_HIDDEN=1 starts with the sidebar collapsed, for screenshots.
+            if ProcessInfo.processInfo.environment["ROUNDTABLE_SIDEBAR_HIDDEN"] != nil { columns = .detailOnly }
+            // Debug: ROUNDTABLE_FULLSCREEN=1 opens the window in full screen, for screenshots.
+            if ProcessInfo.processInfo.environment["ROUNDTABLE_FULLSCREEN"] != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    NSApp.windows.first { Self.isMainWindow($0) }?.toggleFullScreen(nil)
+                }
             }
             if let name = ProcessInfo.processInfo.environment["ROUNDTABLE_OPEN"], let agent = store.agent(named: name) {
                 store.revealRequest = agent.id
@@ -257,7 +301,7 @@ struct WelcomeView: View {
                       action: String, perform: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack {
-                Circle().fill(done ? Color.green : (current ? Color.accentColor : Color.secondary.opacity(0.25)))
+                Circle().fill(done || current ? Phosphor.accent : Color.secondary.opacity(0.25))
                 if done {
                     Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white)
                 } else {
@@ -272,7 +316,7 @@ struct WelcomeView: View {
                     Button(action, action: perform).buttonStyle(.borderedProminent).padding(.top, 2)
                 } else if done && number < 3 {
                     Button("Add another", action: perform)
-                        .buttonStyle(.link).font(.callout)
+                        .buttonStyle(.phosphorLink).font(.callout)
                 }
             }
         }
@@ -373,25 +417,6 @@ struct NewAgentRequest: Identifiable {
     var account: UUID? = nil
     /// The board slot it should take (asked from an empty bay).
     var slot: Int? = nil
-}
-
-/// Shows or hides the sidebar: the icon in a small rounded square that appears on hover.
-private struct SidebarButton: View {
-    var visible: Bool
-    var toggle: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: toggle) {
-            Image(systemName: "sidebar.left")
-        }
-        .buttonStyle(KeyButtonStyle())
-        // macOS starts toolbar items well after the window buttons; pull it in next to them.
-        .offset(x: visible ? 0 : -14)
-        .onHover { hovering = $0 }
-        .keyboardShortcut("s", modifiers: [.command, .control])
-        .help(visible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
-    }
 }
 
 /// The sidebar's small add buttons: an icon that gets a rounded highlight on hover and darkens when

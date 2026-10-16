@@ -124,7 +124,7 @@ struct FloatingBar: View {
             Button(action: submit) { Image(systemName: "arrow.up") }
                 .buttonStyle(.glassProminent)
                 .buttonBorderShape(.circle)
-                .tint(agent?.color ?? .accentColor)
+                .tint(agent?.color ?? Phosphor.accent)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

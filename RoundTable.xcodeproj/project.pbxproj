@@ -56,6 +56,7 @@
 		DB38978F6734EB7374FF7571 /* Hardware.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2259CFE5409A1497739109B /* Hardware.swift */; };
 		DC78C4D65762CF1B5D663BB5 /* HotkeyMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B1009D61841EB1CAD3E7C98 /* HotkeyMonitor.swift */; };
 		DD2E605423FD6660AA7E66F1 /* ToolViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89C7CB693405C68D606B7BB1 /* ToolViews.swift */; };
+		E29E3CACE75AB6C711EBA75B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C1F25805130F48D6182D824B /* Assets.xcassets */; };
 		E992D40B2CE90C30BAFA5733 /* EditAgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1615253752C89297C564DCC /* EditAgentSheet.swift */; };
 		ED88469C7827E6A032CF2E3D /* VoiceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C23D9A84605541E8D320F802 /* VoiceController.swift */; };
 		F46647039E0ACA7CE37F1BEB /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE7BCC3740F7216844E97DC /* Components.swift */; };
@@ -103,6 +104,7 @@
 		B9D690F88F94437FD3A0DBD2 /* DispatchBrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchBrain.swift; sourceTree = "<group>"; };
 		BD623E152C9919B95149BAD0 /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
 		BF3EA19BF4E4A2BB8A151E04 /* AccountIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountIdentity.swift; sourceTree = "<group>"; };
+		C1F25805130F48D6182D824B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C23D9A84605541E8D320F802 /* VoiceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceController.swift; sourceTree = "<group>"; };
 		C66E0E774940421C8C28046A /* Usage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Usage.swift; sourceTree = "<group>"; };
 		CE803F1DF2DDBC1BDF9ED9CD /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -215,6 +217,7 @@
 			isa = PBXGroup;
 			children = (
 				CE803F1DF2DDBC1BDF9ED9CD /* AppDelegate.swift */,
+				C1F25805130F48D6182D824B /* Assets.xcassets */,
 				520A789BDCCD77242DF90C01 /* Diagnostics.swift */,
 				EA6C954C17286006E0AF3536 /* RoundTableApp.swift */,
 				1FCCD7C039F67C6B0ABA527D /* Core */,
@@ -301,6 +304,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E29E3CACE75AB6C711EBA75B /* Assets.xcassets in Resources */,
 				64EB6D6A802C86E1300F68AD /* DepartureMono-LICENSE.txt in Resources */,
 				1ABCD165FF14ED4BEDAA512C /* DepartureMono-Regular.otf in Resources */,
 			);
@@ -376,6 +380,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -402,6 +407,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;

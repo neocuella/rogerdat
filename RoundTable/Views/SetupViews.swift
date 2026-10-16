@@ -51,6 +51,7 @@ struct AccountsView: View {
                         .help("Check every subscription's sign-in")
                 }
                 .buttonStyle(KeyButtonStyle())
+                .topBarTrailingEdge()
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -145,7 +146,7 @@ struct AgentsUsing: View {
         if agents.isEmpty {
             HStack(spacing: 8) {
                 Text(empty).font(.caption).foregroundStyle(.secondary)
-                Button("New Agent", action: onNewAgent).buttonStyle(.link).font(.caption)
+                Button("New Agent", action: onNewAgent).buttonStyle(.phosphorLink).font(.caption)
             }
         } else {
             HStack(spacing: 6) {
@@ -210,6 +211,7 @@ struct ProjectsView: View {
                 Button { importing = true } label: { Label("Add", systemImage: "plus").labelStyle(KeyLabelStyle()) }
                     .buttonStyle(KeyButtonStyle())
                     .help("Add a project folder")
+                    .topBarTrailingEdge()
             }
             .sharedBackgroundVisibility(.hidden)
         }

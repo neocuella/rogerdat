@@ -41,10 +41,10 @@ struct ActivityView: View {
                             }
                         }
                         if events.count > limit {
-                            Button("Show more") { limit += pageSize }.buttonStyle(.link).padding(.leading, 10)
+                            Button("Show more") { limit += pageSize }.buttonStyle(.phosphorLink).padding(.leading, 10)
                         } else if !showOlder && store.activity.count > recent.count {
                             Button("Show earlier activity") { showOlder = true; limit += pageSize }
-                                .buttonStyle(.link).padding(.leading, 10)
+                                .buttonStyle(.phosphorLink).padding(.leading, 10)
                         }
                     }
                 }
@@ -103,7 +103,7 @@ private struct AttentionCard: View {
                     Text(headline(rt)).font(.caption).foregroundStyle(rt.status.color)
                 }
                 Spacer()
-                Button("Open", action: open).buttonStyle(.link)
+                Button("Open", action: open).buttonStyle(.phosphorLink)
             }
 
             if !rt.pendingDenials.isEmpty {
@@ -135,7 +135,7 @@ private struct AttentionCard: View {
                         if selected { store.clearSelection() } else { store.selectedAgentID = agent.id }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(selected ? .secondary : .accentColor)
+                    .tint(selected ? .secondary : Phosphor.accent)
                 }
             } else if rt.status == .interrupted {
                 HStack {
@@ -243,10 +243,10 @@ private struct ActivityRow: View {
     private var color: Color {
         switch event.kind {
         case .sent, .edited: .secondary
-        case .finished: .green
+        case .finished: Phosphor.accent
         case .question, .blocked: .orange
         case .failed: .red
-        case .limit: .purple
+        case .limit: .red
         case .moved: .secondary
         }
     }

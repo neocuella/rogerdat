@@ -5,6 +5,7 @@ import SwiftUI
 /// keeps its slot while open, empty slots wait as bays, and more cards go to further pages.
 struct WorkspaceView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.fullScreen) private var fullScreen
     @Binding var showNewAgent: Bool
     @State private var page = 0
 
@@ -72,7 +73,8 @@ struct WorkspaceView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            // Full screen has no line under the bar, whose lower part is already empty: no extra gap there.
+            .padding(.top, fullScreen ? 0 : 12)
             .padding(.bottom, 12)
             // Clicking the board around the cards tunes the console back to Dispatch.
             .background { Color.clear.contentShape(.rect).onTapGesture { store.clearSelection() } }
@@ -114,6 +116,7 @@ struct WorkspaceView: View {
                         .disabled(current >= pages - 1)
                 }
                 .buttonStyle(KeyButtonStyle())
+                .topBarTrailingEdge()
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -131,6 +134,8 @@ struct AgentCard: View {
     @State private var hovering = false
     @State private var headerWidth: CGFloat = 0
     private static let tailLength = 60
+    /// Height of the fade at the top and bottom of a card's messages.
+    private static let fade: CGFloat = 16
 
     var body: some View {
         let rt = store.runtime(for: agent.id)
@@ -237,7 +242,7 @@ struct AgentCard: View {
     private func tail(_ rt: AgentRuntime) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
+                LazyVStack(alignment: .leading, spacing: 7) {
                     let items = rt.transcript.filter(\.isConversation).suffix(Self.tailLength)
                     if items.isEmpty {
                         Text(agent.role.nonEmpty.map { "Role: \($0)" } ?? "Ready. Send a message below.")
@@ -245,6 +250,7 @@ struct AgentCard: View {
                     }
                     ForEach(items) { item in
                         TailLine(item: item, tint: agent.color).id(item.id)
+                            .modifier(EdgeShrink())
                     }
                     if rt.status == .working {
                         Text("› \(rt.currentStep)")
@@ -252,13 +258,25 @@ struct AgentCard: View {
                             .lineLimit(1)
                             .id("step")
                     }
+                    // The end of the tail, a fade's height below the last line: scrolling here keeps the newest
+                    // line clear of the bottom fade.
+                    Color.clear.frame(height: Self.fade - 7).id("end")
                 }
                 .font(.system(size: 11.5, design: .monospaced))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                // Room for the top fade, so the first line sits clear of it (the bottom has the end marker).
+                .padding(.top, Self.fade)
             }
             .scrollIndicators(.never)
+            // Lines fade out at the top and bottom edges as they scroll, like a lit screen's falloff.
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+                }
+            }
             .onChange(of: rt.transcript.count) { scrollToEnd(proxy, rt) }
             .onChange(of: rt.currentStep) { scrollToEnd(proxy, rt) }
             .onAppear { scrollToEnd(proxy, rt) }
@@ -268,8 +286,7 @@ struct AgentCard: View {
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy, _ rt: AgentRuntime) {
-        if rt.status == .working { proxy.scrollTo("step", anchor: .bottom) }
-        else if let last = rt.transcript.last { proxy.scrollTo(last.id, anchor: .bottom) }
+        proxy.scrollTo("end", anchor: .bottom)
     }
 
     // MARK: Footer
@@ -344,11 +361,18 @@ struct TailLine: View {
     private var line: some View {
         switch item.kind {
         case .user:
-            Text("› \(item.text)").foregroundStyle(tint).lineLimit(3)
+            // The Chief's messages: a bubble on the right, in the radio's phosphor green.
+            HStack(spacing: 0) {
+                Spacer(minLength: 28)
+                Text(item.text).foregroundStyle(.primary).lineLimit(3)
+                    .modifier(Bubble(fill: Phosphor.lit.opacity(0.16)))
+            }
         case .assistant:
             // Inline styling only: cards stay compact; the full layout is in the expanded view.
             // Not selectable: a click on a card selects the card (copying is in the expanded view).
             MarkdownInline.text(Self.compact(item.text)).foregroundStyle(.primary).lineLimit(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(Bubble(fill: Color.white.opacity(0.05)))
         case .tool:
             Text("· \(item.text)").foregroundStyle(item.failed ? .red : .secondary).lineLimit(1)
         case .thinking:
@@ -359,6 +383,30 @@ struct TailLine: View {
             EmptyView()   // the thumbnail below is the line
         case .error:
             Text("✕ \(item.text)").foregroundStyle(.red).lineLimit(3)
+        }
+    }
+}
+
+/// A message bubble on a card: a softly filled rounded box.
+private struct Bubble: ViewModifier {
+    var fill: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(fill, in: .rect(cornerRadius: 8))
+    }
+}
+
+/// Messages shrink and dim a little as they reach the card's top or bottom edge, like text curving away on a
+/// small screen. Applied while drawing (no relayout), so scrolling stays cheap.
+private struct EdgeShrink: ViewModifier {
+    func body(content: Content) -> some View {
+        content.scrollTransition(.interactive.threshold(.visible(0.5)), axis: .vertical) { view, phase in
+            view
+                .scaleEffect(1 - 0.06 * abs(phase.value), anchor: phase.value < 0 ? .bottom : .top)
+                .opacity(1 - 0.35 * abs(phase.value))
         }
     }
 }

@@ -19,6 +19,8 @@ struct RoundTableApp: App {
                 .environment(store)
                 .environment(voice)
                 .frame(minWidth: 820, minHeight: 520)
+                // The radio's phosphor green is the app's accent: links, selections, toggles, prominent buttons.
+                .tint(Phosphor.accent)
         }
         .defaultSize(width: 1320, height: 860)
         // Always open the main window at launch, even if it was closed when the app last quit;
@@ -30,6 +32,7 @@ struct RoundTableApp: App {
             MenuBarView()
                 .environment(store)
                 .environment(voice)
+                .tint(Phosphor.accent)
         } label: {
             // While the Chief talks or Dispatch answers, the icon becomes a waveform.
             Image(systemName: voice.overlayVisible ? "waveform"

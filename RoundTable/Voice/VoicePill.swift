@@ -84,7 +84,7 @@ struct VoiceLine: View {
     /// Text and bar colors; the board's LCD passes its phosphor greens.
     var primary: Color = .primary
     var secondary: Color = .secondary
-    var tint: Color = .accentColor
+    var tint: Color = Phosphor.lit
     /// How many lines long words may wrap onto (the pill keeps one).
     var lines = 1
     /// When the words don't fit: keep about this many of the latest characters, cut at a word.

@@ -13,6 +13,8 @@ import SwiftUI
 enum Phosphor {
     /// Lit LCD text and the talk ring: the green of a backlit radio screen.
     static let lit = Color(red: 0.62, green: 1.0, blue: 0.42)
+    /// The app's accent (links, selections, prominent buttons): phosphor, a step deeper so white text on it reads.
+    static let accent = Color(red: 0.36, green: 0.72, blue: 0.24)
     /// Unlit segments and placeholder text.
     static let dim = Color(red: 0.33, green: 0.52, blue: 0.25)
     /// The screen itself, off and on.
@@ -924,16 +926,43 @@ struct RadioTopBar<Accessory: View>: ViewModifier {
 
     /// Where the screen's middle is, and where macOS put the speaker before nudging it (window coordinates).
     /// Where the screen's middle is, and where macOS put the speaker before nudging it (window coordinates).
+    @Environment(\.sidebarVisible) private var sidebarVisible
+    @Environment(\.fullScreen) private var fullScreen
+    @Environment(\.toggleSidebar) private var toggleSidebar
     @State private var screenMidX: CGFloat = 0
     @State private var speakerMidX: CGFloat = 0
+
+    /// Where macOS puts the first item, corrected, mirroring the last key on the right: in a window, 19 pt from
+    /// the sidebar's edge when it's open (when closed, the window buttons' own 9 pt spacing after them); in full screen with the
+    /// sidebar closed, 14 pt from the screen's edge, and with it open the title 14 pt from the sidebar's edge (the
+    /// key is in the sidebar's row then). (Measured; macOS's own spacing differs in each case.)
+    private var leadingPull: CGFloat {
+        switch (fullScreen, sidebarVisible) {
+        case (false, true): 14
+        case (false, false): -5
+        case (true, false): 8
+        case (true, true): 9
+        }
+    }
 
     func body(content: Content) -> some View {
         let nudge = screenMidX > 0 && speakerMidX > 0 ? (screenMidX - speakerMidX).rounded() : 0
         return content
+            .preference(key: TitleCarriesSidebarKey.self, value: true)
             .navigationTitle("")
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { screenMidX = $0 }
             .toolbar {
-                ToolbarItem(placement: .navigation) { DisplayPlate(title: title, detail: detail) }
+                // The sidebar key and the title in one item, so the gap between them is exactly the right-hand
+                // keys' spacing. (In full screen with the sidebar open, the key sits in the sidebar's own row.)
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 8) {
+                        if let toggleSidebar, !(fullScreen && sidebarVisible) {
+                            SidebarButton(visible: sidebarVisible, toggle: toggleSidebar)
+                        }
+                        DisplayPlate(title: title, detail: detail)
+                    }
+                    .offset(x: leadingPull)
+                }
                     .sharedBackgroundVisibility(.hidden)
                 // macOS centers this between the items on either side, so it drifts toward the lighter side;
                 // nudged back to the middle of the screen. The slot is widened by the nudge on both sides
@@ -965,4 +994,44 @@ extension View {
 extension EnvironmentValues {
     /// Whether the main window's sidebar is showing.
     @Entry var sidebarVisible = true
+    /// Shows or hides the sidebar (set by the main window, for the sidebar key next to the title).
+    @Entry var toggleSidebar: (() -> Void)? = nil
+    /// The main window is in full screen (no window buttons; the toolbar spans the screen).
+    @Entry var fullScreen = false
+}
+
+
+/// The last group of buttons on the right of the top bar, mirroring the left side (macOS otherwise leaves it only
+/// a few points): in a window, as far from the edge as the window buttons; in full screen, as the sidebar key.
+private struct TopBarTrailingEdge: ViewModifier {
+    @Environment(\.fullScreen) private var fullScreen
+
+    func body(content: Content) -> some View {
+        content.padding(.trailing, fullScreen ? 8.5 : 14)
+    }
+}
+
+extension View {
+    func topBarTrailingEdge() -> some View { modifier(TopBarTrailingEdge()) }
+}
+
+/// A screen with a title plate reports it: the plate carries the sidebar key.
+struct TitleCarriesSidebarKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// Shows or hides the sidebar: the icon in a small rounded square.
+struct SidebarButton: View {
+    var visible: Bool
+    var toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: "sidebar.left")
+        }
+        .buttonStyle(KeyButtonStyle())
+        .keyboardShortcut("s", modifiers: [.command, .control])
+        .help(visible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
+    }
 }

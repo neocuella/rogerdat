@@ -72,10 +72,10 @@ struct AddSubscriptionSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
-                        .background(provider == p ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.06),
+                        .background(provider == p ? Phosphor.accent.opacity(0.15) : Color.secondary.opacity(0.06),
                                     in: .rect(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(provider == p ? Color.accentColor : .clear, lineWidth: 2))
+                            .strokeBorder(provider == p ? Phosphor.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
                 }
@@ -189,7 +189,7 @@ struct AddSubscriptionSheet: View {
                     }
                     if session.signInURL != nil {
                         Button("Browser didn't open? Open the sign-in page") { session.openSignInPage() }
-                            .buttonStyle(.link)
+                            .buttonStyle(.phosphorLink)
                     }
                     if session.asksForCode {
                         VStack(alignment: .leading, spacing: 6) {
@@ -215,7 +215,7 @@ struct AddSubscriptionSheet: View {
                     Button("Sign in with Terminal instead") {
                         store.signIn(session.account)
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.phosphorLink)
                     .font(.caption)
                     Spacer()
                     Button("Cancel", role: .cancel) {
