@@ -899,7 +899,7 @@ struct KeyButtonStyle: ButtonStyle {
                 .background(RecessedPanel(cornerRadius: 6, pressed: configuration.isPressed, lit: hovering && enabled))
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)
                 .contentShape(.rect(cornerRadius: 6))
-                .onHover { hovering = $0 }
+                .trackingHover { hovering = $0 }
                 .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
                 .environment(\.colorScheme, .dark)
         }
@@ -1035,5 +1035,43 @@ struct SidebarButton: View {
         .buttonStyle(KeyButtonStyle())
         .keyboardShortcut("s", modifiers: [.command, .control])
         .help(visible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)")
+    }
+}
+
+// MARK: Hover anywhere
+
+extension View {
+    /// Like onHover, but also in windows that aren't key (the menu bar panel, which never is; SwiftUI's
+    /// onHover goes quiet there, so keys looked dead).
+    func trackingHover(_ action: @escaping (Bool) -> Void) -> some View {
+        overlay(HoverTracker(action: action).allowsHitTesting(false))
+    }
+}
+
+private struct HoverTracker: NSViewRepresentable {
+    var action: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        let view = TrackingView()
+        view.action = action
+        return view
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) { view.action = action }
+
+    final class TrackingView: NSView {
+        var action: (Bool) -> Void = { _ in }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+
+        override func mouseEntered(with event: NSEvent) { action(true) }
+        override func mouseExited(with event: NSEvent) { action(false) }
+        // Clicks go through to the button underneath.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

@@ -31,6 +31,7 @@ struct ImageThumbnail: View {
     var maxHeight: CGFloat = 320
     var maxWidth: CGFloat = 560
     @State private var image: NSImage?
+    @State private var hovering = false
 
     var body: some View {
         let url = URL(fileURLWithPath: ImagePaths.normalize(path))
@@ -50,8 +51,27 @@ struct ImageThumbnail: View {
                 }
             }
             .clipShape(.rect(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.2)))
+            // Under the pointer: a lit border and an "open" mark in the corner, so it reads as clickable.
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(hovering ? Phosphor.lit.opacity(0.7) : Color.secondary.opacity(0.2), lineWidth: hovering ? 1.5 : 1))
+            .overlay(alignment: .topTrailing) {
+                if hovering, image != nil {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Phosphor.screenOff)
+                        .frame(width: 20, height: 20)
+                        .background(Phosphor.lit, in: .rect(cornerRadius: 5))
+                        .padding(6)
+                        .transition(.opacity)
+                }
+            }
+            .brightness(hovering ? 0.04 : 0)
             .contentShape(.rect)
+            .onHover { inside in
+                hovering = inside
+                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }
+            .animation(.easeOut(duration: 0.12), value: hovering)
             .onTapGesture { NSWorkspace.shared.open(url) }
             .draggable(url)
             .contextMenu {

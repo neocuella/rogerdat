@@ -139,6 +139,10 @@ Should the pricing page use the dark or the light hero variant?
             rt.status = .error
             rt.statusNote = note
         }
+        // Debug: ROGERDAT_DEMO_IMAGE=<path> adds that picture to the first agent's conversation.
+        if let path = ProcessInfo.processInfo.environment["ROGERDAT_DEMO_IMAGE"], let first = agents.first {
+            runtime(for: first.id).transcript.append(TranscriptItem(kind: .image, text: path))
+        }
         if let name = ProcessInfo.processInfo.environment["ROGERDAT_DEMO_MOVE"], let agent = agent(named: name) {
             movingAgentID = agent.id
         }

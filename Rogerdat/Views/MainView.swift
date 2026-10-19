@@ -43,7 +43,7 @@ struct MainView: View {
             List(selection: $selection) {
                 Section {
                     ForEach(store.accounts) { account in
-                        SubscriptionSidebarRow(account: account).tag(SidebarItem.account(account.id))
+                        SubscriptionSidebarRow(account: account).sidebarHover().tag(SidebarItem.account(account.id))
                     }
                     if store.accounts.isEmpty {
                         emptyRow("Add a Claude or Codex plan") { showAddSubscription = true }
@@ -59,8 +59,9 @@ struct MainView: View {
                         ProjectSidebarRow(project: project, canAdd: !store.accounts.isEmpty) {
                             newAgentRequest = NewAgentRequest(project: project.id)
                         }
+                        .sidebarHover()
                         .tag(SidebarItem.project(project.id))
-                        ForEach(agents) { agentRow($0).padding(.leading, 14) }
+                        ForEach(agents) { agentRow($0).padding(.leading, 14).sidebarHover() }
                     }
                     if store.projects.isEmpty {
                         emptyRow("Add a folder to work in") { importingProject = true }
@@ -72,10 +73,10 @@ struct MainView: View {
 
                 // Places to go, under the structure: the live board, the timeline, and the coordinator.
                 Section {
-                    Label("Agent Board", systemImage: "rectangle.grid.2x2").tag(SidebarItem.workspace)
-                    Label("Activity", systemImage: "waveform.path.ecg").tag(SidebarItem.activity)
-                    Label("Usage", systemImage: "gauge.with.dots.needle.50percent").tag(SidebarItem.usage)
-                    Label("Dispatch", systemImage: "antenna.radiowaves.left.and.right").tag(SidebarItem.dispatch)
+                    Label("Agent Board", systemImage: "rectangle.grid.2x2").sidebarHover().tag(SidebarItem.workspace)
+                    Label("Activity", systemImage: "waveform.path.ecg").sidebarHover().tag(SidebarItem.activity)
+                    Label("Usage", systemImage: "gauge.with.dots.needle.50percent").sidebarHover().tag(SidebarItem.usage)
+                    Label("Dispatch", systemImage: "antenna.radiowaves.left.and.right").sidebarHover().tag(SidebarItem.dispatch)
                 }
             }
             .navigationSplitViewColumnWidth(min: Self.sidebarMinWidth, ideal: 260)
@@ -469,4 +470,28 @@ struct SidebarIconButtonStyle: ButtonStyle {
                 .animation(.easeOut(duration: 0.12), value: hovering)
         }
     }
+}
+
+/// A faint rounded highlight under a sidebar row while the pointer is on it, so rows read as clickable. Drawn
+/// a little past the row's content, out to where the selection highlight sits.
+private struct SidebarHover: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color.primary.opacity(hovering ? 0.06 : 0))
+                    .padding(.horizontal, -8)
+                    .padding(.vertical, -3)
+            }
+            .trackingHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+extension View {
+    func sidebarHover() -> some View { modifier(SidebarHover()) }
 }

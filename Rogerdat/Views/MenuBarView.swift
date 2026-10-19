@@ -9,22 +9,17 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                DisplayPlate(title: "Rogerdat",
-                             detail: store.attentionCount > 0 ? "\(store.attentionCount) need\(store.attentionCount == 1 ? "s" : "") you" : "")
-                Spacer(minLength: 8)
-                SpeakerGrille(columns: 12, rows: 3)
-            }
-
             // The main key: straight to the board, the window brought back if it was closed.
             Button {
                 open { store.openBoard() }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     Image(systemName: "rectangle.grid.2x2").font(.system(size: 12, weight: .semibold))
-                    Text("OPEN AGENT BOARD").font(.lcd(13))
+                    Text("OPEN AGENT BOARD").font(.lcd(13)).fixedSize()
                     Spacer()
-                    Text(boardSummary).font(.lcd(10)).opacity(0.75)
+                    Text("\(store.agents.count)").font(.lcd(13))
+                        .foregroundStyle(store.attentionCount > 0 ? Color.orange : Phosphor.lit)
+                        .help(boardHelp)
                 }
                 .foregroundStyle(Phosphor.lit)
                 .shadow(color: Phosphor.lit.opacity(0.5), radius: 3)
@@ -36,7 +31,7 @@ struct MenuBarView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.7), lineWidth: 1).padding(-1))
                 .contentShape(.rect)
             }
-            .buttonStyle(PressKeyStyle())
+            .buttonStyle(LitKeyStyle())
             .keyboardShortcut("o", modifiers: .command)
 
             if !store.accounts.isEmpty {
@@ -55,7 +50,9 @@ struct MenuBarView: View {
                 Button { open { store.openUsage() } } label: {
                     Label("Usage", systemImage: "gauge.with.dots.needle.50percent").labelStyle(KeyLabelStyle())
                 }
-                Spacer()
+                // The radio's speaker between the keys, with Dispatch's light.
+                KeyGrille().frame(height: 18)
+                DispatchLight()
                 Button("Quit") { NSApp.terminate(nil) }
                     .buttonStyle(AlertKeyStyle())
             }
@@ -78,11 +75,13 @@ struct MenuBarView: View {
         action()
     }
 
-    /// "2 WORKING", or the agent count.
-    private var boardSummary: String {
+    /// The count's detail, on hover: how many agents, working, and waiting on the Chief.
+    private var boardHelp: String {
         let working = store.agents.filter { store.runtime(for: $0.id).status == .working }.count
-        if working > 0 { return "\(working) WORKING" }
-        return store.agents.isEmpty ? "" : "\(store.agents.count) AGENT\(store.agents.count == 1 ? "" : "S")"
+        var parts = ["\(store.agents.count) agent\(store.agents.count == 1 ? "" : "s")"]
+        if working > 0 { parts.append("\(working) working") }
+        if store.attentionCount > 0 { parts.append("\(store.attentionCount) need\(store.attentionCount == 1 ? "s" : "") you") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -105,13 +104,25 @@ private struct PanelScreen<Content: View>: View {
     }
 }
 
-/// Sinks a little when pressed, like a key.
-private struct PressKeyStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .brightness(configuration.isPressed ? -0.05 : 0)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+/// The lit key: brighter under the pointer, sinking a little when pressed.
+private struct LitKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { LitKey(configuration: configuration) }
+
+    private struct LitKey: View {
+        var configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .overlay(RoundedRectangle(cornerRadius: 8).fill(Phosphor.lit.opacity(hovering ? 0.1 : 0)).allowsHitTesting(false))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Phosphor.lit.opacity(hovering ? 0.5 : 0), lineWidth: 1))
+                .shadow(color: Phosphor.lit.opacity(hovering ? 0.25 : 0), radius: 6)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .brightness(configuration.isPressed ? -0.05 : 0)
+                .trackingHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.1), value: hovering)
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        }
     }
 }
 
@@ -250,8 +261,47 @@ private struct AlertKeyStyle: ButtonStyle {
                 }
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)
                 .contentShape(shape)
-                .onHover { hovering = $0 }
+                .trackingHover { hovering = $0 }
                 .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
         }
+    }
+}
+
+/// Dispatch's light, as on the speaker in the main window: lit while it listens or talks, amber while it
+/// thinks, red on a problem, dark standing by.
+private struct DispatchLight: View {
+    @Environment(VoiceController.self) private var voice
+
+    var body: some View {
+        let color: NSColor? = switch voice.phase {
+        case .listening, .replying: NSColor(Phosphor.lit)
+        case .thinking, .preparing: .systemOrange
+        case .error: .systemRed
+        case .idle: nil
+        }
+        LEDLayer(color: color, blinking: voice.phase == .thinking || voice.phase == .replying)
+            .frame(width: 7, height: 7)
+            .help(voice.phase == .idle ? "Dispatch: standing by" : "Dispatch: on the air")
+    }
+}
+
+/// A strip of speaker holes on the lit key, filling the space it's given.
+private struct KeyGrille: View {
+    var body: some View {
+        Canvas { context, size in
+            let pitch: CGFloat = 4.5, hole: CGFloat = 2.2
+            let rows = max(1, Int((size.height + pitch - hole) / pitch))
+            let columns = max(1, Int((size.width + pitch - hole) / pitch))
+            let x0 = (size.width - (CGFloat(columns - 1) * pitch + hole)) / 2
+            let y0 = (size.height - (CGFloat(rows - 1) * pitch + hole)) / 2
+            var holes = Path()
+            for row in 0..<rows {
+                for col in 0..<columns {
+                    holes.addEllipse(in: CGRect(x: x0 + CGFloat(col) * pitch, y: y0 + CGFloat(row) * pitch, width: hole, height: hole))
+                }
+            }
+            context.fill(holes, with: .color(.black.opacity(0.55)))
+        }
+        .frame(maxWidth: .infinity)
     }
 }
