@@ -11,6 +11,7 @@
 		0D901834D988A78BD6AA4585 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE949FE622081D7ACB6F2B0D /* AppDelegate.swift */; };
 		1401C29DFE988637EA467FE4 /* EditAgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669ADD1FB89B4DAEDAC7079C /* EditAgentSheet.swift */; };
 		19418AB57B239331BFF460F5 /* ActivityLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BE86049DF9A3B6CC2247479 /* ActivityLog.swift */; };
+		235E0A16CB1DD32302EE8CE3 /* FileWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBF655918A34EC417F027CD /* FileWatcher.swift */; };
 		2481721D0A47454AD0C4983E /* DispatchVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1E0D39069F08BF949455F0D /* DispatchVoice.swift */; };
 		28E753563451ABB9066D1C75 /* AgentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D1C68CBDC98D33D1F8BB34 /* AgentDetailView.swift */; };
 		35DD0B107FFB141E0C29DC1D /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D45B35DE0FDED39CB98531E /* AppStore.swift */; };
@@ -114,6 +115,7 @@
 		AD60C2D82FC98EA78CE39BD3 /* SessionDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDiscovery.swift; sourceTree = "<group>"; };
 		AFE538A1BD4DAD1B56104F32 /* AgentRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRuntime.swift; sourceTree = "<group>"; };
 		B626E9C5B3949C15F6978917 /* VoiceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceController.swift; sourceTree = "<group>"; };
+		BEBF655918A34EC417F027CD /* FileWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWatcher.swift; sourceTree = "<group>"; };
 		BF2CF8EE0BDBF621AC77E94C /* ToolInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolInstaller.swift; sourceTree = "<group>"; };
 		C4E66A9707AFFE6BC03B9220 /* RogerdatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RogerdatApp.swift; sourceTree = "<group>"; };
 		C5D1C68CBDC98D33D1F8BB34 /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
@@ -196,6 +198,7 @@
 				8C6FE95AA5E06DB8031E9029 /* DemoMode.swift */,
 				794D5B974090E1704E57738E /* FailureReason.swift */,
 				9BA60C27E60567D9E7E1705A /* FileTail.swift */,
+				BEBF655918A34EC417F027CD /* FileWatcher.swift */,
 				11BEF1A3183B23692DBEFD3A /* HistoryLoader.swift */,
 				500E6619941FD56C13F85261 /* LoginSession.swift */,
 				0BD8F83D51016E20544A0292 /* ModelCatalog.swift */,
@@ -355,6 +358,7 @@
 				1401C29DFE988637EA467FE4 /* EditAgentSheet.swift in Sources */,
 				3ED38E7D17347FB09767AB0C /* FailureReason.swift in Sources */,
 				8D8EE785AF43B89A5C35D9F3 /* FileTail.swift in Sources */,
+				235E0A16CB1DD32302EE8CE3 /* FileWatcher.swift in Sources */,
 				69B5968A71F826DAAA7B6569 /* FloatingBar.swift in Sources */,
 				C202475F2466CADD276E1272 /* Hardware.swift in Sources */,
 				99652117A3540A9082E22405 /* HistoryLoader.swift in Sources */,

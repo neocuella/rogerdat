@@ -40,6 +40,24 @@ nonisolated enum HistoryLoader {
         }
     }
 
+    /// The file a thread is saved in, for watching it (for OpenCode, the database all its sessions are in).
+    static func threadFile(account: Account, sessionID: String) -> URL? {
+        switch account.provider {
+        case .claude:
+            let projects = URL(fileURLWithPath: account.configDir).appendingPathComponent("projects")
+            let dirs = (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+            return dirs.map { $0.appendingPathComponent("\(sessionID).jsonl") }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+        case .codex:
+            return UsageParser.codexThreadFile(codexHome: account.configDir, sessionID: sessionID)
+        case .opencode:
+            // One database for every session: its write-ahead log changes with each message.
+            let dir = URL(fileURLWithPath: Provider.opencode.defaultConfigDir)
+            let wal = dir.appendingPathComponent("opencode.db-wal"), db = dir.appendingPathComponent("opencode.db")
+            return FileManager.default.fileExists(atPath: wal.path) ? wal : (FileManager.default.fileExists(atPath: db.path) ? db : nil)
+        }
+    }
+
     // MARK: Claude: <config>/projects/<encoded cwd>/<session>.jsonl, same event shapes as stream-json
 
     static func claude(configDir: String, sessionID: String, before end: UInt64?) -> History {

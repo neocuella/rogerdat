@@ -367,13 +367,13 @@ struct TailLine: View {
             // The Chief's messages: a bubble on the right, in the radio's phosphor green.
             HStack(spacing: 0) {
                 Spacer(minLength: 28)
-                Text(item.text).foregroundStyle(.primary).lineLimit(3)
+                Text(item.text).foregroundStyle(.primary)
                     .modifier(Bubble(fill: Phosphor.lit.opacity(0.16)))
             }
         case .assistant:
-            // Inline styling only: cards stay compact; the full layout is in the expanded view.
-            // Not selectable: a click on a card selects the card (copying is in the expanded view).
-            MarkdownInline.text(Self.compact(item.text)).foregroundStyle(.primary).lineLimit(8)
+            // Inline styling only (the full layout is in the expanded view), but the whole message: the card
+            // scrolls. Not selectable: a click on a card selects the card (copying is in the expanded view).
+            MarkdownInline.text(Self.compact(item.text)).foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(Bubble(fill: Color.white.opacity(0.05)))
         case .tool:

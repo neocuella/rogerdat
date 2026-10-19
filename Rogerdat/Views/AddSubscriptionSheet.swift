@@ -89,6 +89,7 @@ struct AddSubscriptionSheet: View {
             Text("You'll sign in with the account in your browser. The subscription is named by that account's email, "
                  + "so names stay free for your agents.")
                 .font(.callout).foregroundStyle(.secondary)
+            SharingNote(provider: provider, shared: store.nextAccountShared(provider))
 
             let matches = existing.filter { $0.0 == provider }
             if toolReady, let (p, who) = matches.first {
@@ -187,6 +188,7 @@ struct AddSubscriptionSheet: View {
                         ProgressView().controlSize(.small)
                         Text("Finish signing in in your browser, with the \(provider.displayName) account you want to add.")
                     }
+                    SharingNote(provider: provider, shared: session.account.usesDefaultConfig)
                     if session.signInURL != nil {
                         Button("Browser didn't open? Open the sign-in page") { session.openSignInPage() }
                             .buttonStyle(.phosphorLink)
@@ -318,6 +320,35 @@ extension Provider {
         case .claude: "Pro or Max plan"
         case .codex: "ChatGPT plan"
         case .opencode: "Many providers"
+        }
+    }
+}
+
+/// Where this subscription's threads live, said once, at sign-in: the first Claude subscription shares the
+/// Mac's own setup with Claude Desktop and Claude Code (so it should be the same account); further accounts
+/// keep their threads to themselves. (Codex's app and CLI share one sign-in already: nothing to say.)
+private struct SharingNote: View {
+    var provider: Provider
+    /// It uses the Mac's own setup (the first of its kind).
+    var shared: Bool
+
+    var body: some View {
+        if let text {
+            Label(text, systemImage: shared ? "arrow.triangle.2.circlepath" : "folder")
+                .font(.callout)
+                .foregroundStyle(shared ? Phosphor.accent : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var text: String? {
+        switch (provider, shared) {
+        case (.claude, true):
+            "Shares threads with Claude Desktop and Claude Code. Sign in with the account you use there."
+        case (.claude, false), (.codex, false):
+            "This account keeps its own threads in Rogerdat: \(provider == .claude ? "Claude Desktop" : "the Codex app") won't see them."
+        default:
+            nil
         }
     }
 }

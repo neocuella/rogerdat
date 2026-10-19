@@ -223,7 +223,24 @@ final class AppStore {
     // MARK: Accounts
 
     @discardableResult
+    /// Whether the next subscription of this kind would use the Mac's own setup (see addAccount).
+    func nextAccountShared(_ provider: Provider) -> Bool {
+        provider != .opencode && ProcessInfo.processInfo.environment["ROGERDAT_DATA_DIR"] == nil
+            && !accounts.contains { $0.provider == provider && $0.usesDefaultConfig }
+    }
+
     func addAccount(provider: Provider, label: String) throws -> Account {
+        // The first of its kind uses the Mac's own setup (~/.claude, ~/.codex): its threads are the same ones
+        // Claude's and Codex's own apps and the CLI use. One setup holds one sign-in, so further accounts of
+        // the same kind get their own folder.
+        // (Not with a stand-in data folder, ROGERDAT_DATA_DIR: test copies must never sign in to the real setup.)
+        if provider != .opencode, ProcessInfo.processInfo.environment["ROGERDAT_DATA_DIR"] == nil,
+           !accounts.contains(where: { $0.provider == provider && $0.usesDefaultConfig }) {
+            let account = Account(provider: provider, label: label, configDir: provider.defaultConfigDir, usesDefaultConfig: true)
+            accounts.append(account)
+            save()
+            return account
+        }
         let id = UUID()
         let dir = Self.supportDirectory.appendingPathComponent("accounts/\(id.uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

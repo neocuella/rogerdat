@@ -84,6 +84,8 @@ final class AgentRuntime {
     @ObservationIgnored private var oneTimeRules: [String] = []
     @ObservationIgnored private var relaunchBeforeNextTurn = false
     @ObservationIgnored private var historyRequested = false
+    @ObservationIgnored private var threadWatcher: FileWatcher?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// Saved history not shown yet, newest first: the rest of the current thread, then earlier threads.
     @ObservationIgnored private var olderHistory: [HistorySource] = []
     /// An earlier page is being read (shown as "Loading" at the top of the conversation).
@@ -298,7 +300,59 @@ final class AgentRuntime {
         historyRequested = true
         olderHistory = queue
         hasOlderHistory = true
-        Task { await loadOlderHistory() }
+        Task {
+            await loadOlderHistory()
+            watchThread()
+        }
+    }
+
+    // MARK: Outside changes
+
+    /// Watches the current thread's file, so turns run elsewhere on the same thread (the Codex app, the
+    /// CLI in Terminal) show up here as they're written, not only after a restart.
+    private func watchThread() {
+        threadWatcher = nil
+        guard let store, let agent = store.agent(agentID), let sid = agent.sessionID,
+              let account = store.account(agent.accountID) else { return }
+        Task {
+            guard let file = await Task.detached(operation: { HistoryLoader.threadFile(account: account, sessionID: sid) }).value
+            else { return }
+            threadWatcher = FileWatcher(url: file) { [weak self] in self?.threadFileChanged() }
+        }
+    }
+
+    /// The thread file grew: add what's new since the last message shown (after a short pause, so a burst of
+    /// writes is read once). Turns Rogerdat runs itself are already on screen, so they add nothing.
+    private func threadFileChanged() {
+        refreshTask?.cancel()
+        refreshTask = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, let store, let agent = store.agent(agentID), let sid = agent.sessionID,
+                  let account = store.account(agent.accountID) else { return }
+            let page = await Task.detached { HistoryLoader.load(account: account, sessionID: sid) }.value
+            guard !Task.isCancelled else { return }
+            let added = Self.newItems(in: page.items, after: transcript)
+            guard !added.isEmpty else { return }
+            transcript.append(contentsOf: added)
+            if let last = page.context { context = last }
+            for file in page.changedFiles where !changedFiles.contains(file) { changedFiles.append(file) }
+        }
+    }
+
+    /// What the saved thread has beyond what's shown: everything after the last message both agree on (the
+    /// last user or agent message on screen, found in the file), minus what's already shown after it.
+    nonisolated static func newItems(in saved: [TranscriptItem], after shown: [TranscriptItem]) -> [TranscriptItem] {
+        func key(_ item: TranscriptItem) -> String { "\(item.kind)|\(item.text.trimmingCharacters(in: .whitespacesAndNewlines))" }
+        guard let anchorIndex = shown.lastIndex(where: { $0.kind == .user || $0.kind == .assistant }) else {
+            return shown.isEmpty ? saved : []
+        }
+        let anchor = key(shown[anchorIndex])
+        guard let savedIndex = saved.lastIndex(where: { key($0) == anchor }) else { return [] }
+        // (The loader's own notes, like "Saved history above", aren't messages: never added again.)
+        let savedTail = saved[(savedIndex + 1)...].filter { $0.kind != .notice }
+        let shownTail = shown[(anchorIndex + 1)...].filter { $0.kind != .notice }
+        guard savedTail.count > shownTail.count else { return [] }
+        return Array(savedTail.dropFirst(shownTail.count))
     }
 
     /// Adds the next earlier part of saved history above the conversation: at least `minimumMessages`
@@ -451,6 +505,8 @@ final class AgentRuntime {
         defer {
             persistState()
             store?.agentTurnEnded(agentID)
+            // A thread started here has a file by now: watch it for turns run elsewhere.
+            if threadWatcher == nil { watchThread() }
         }
         if !oneTimeRules.isEmpty {
             oneTimeRules.removeAll()
@@ -984,6 +1040,7 @@ final class AgentRuntime {
     private func saveSessionID(_ id: String) {
         guard store?.agent(agentID)?.sessionID != id else { return }
         store?.updateAgent(agentID) { $0.sessionID = id }
+        threadWatcher = nil   // a different thread now; watched again once its file exists (end of the turn)
     }
 
     private func clip(_ s: String, max: Int = 160) -> String {
