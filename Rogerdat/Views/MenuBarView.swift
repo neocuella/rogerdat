@@ -57,6 +57,7 @@ struct MenuBarView: View {
                 }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
+                    .buttonStyle(AlertKeyStyle())
             }
             .buttonStyle(KeyButtonStyle())
         }
@@ -191,23 +192,66 @@ private struct VoiceStatusRow: View {
     @Environment(VoiceController.self) private var voice
 
     var body: some View {
-        // Only when there's something to do or know: the key working everywhere is the normal case.
-        if !voice.hasAccessibility || voice.modelNote != nil { content }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !voice.hasAccessibility {
-                HStack {
-                    Text("Right Option talks to Dispatch only while Rogerdat is in front.").font(.caption).foregroundStyle(.secondary)
-                    Button("Allow in all apps…") { voice.requestAccessibility() }
-                        .buttonStyle(.phosphorLink).font(.caption)
+        VStack(alignment: .leading, spacing: 6) {
+            if voice.hasAccessibility {
+                // Allowed: said plainly, with a lit light, so it's clear the setup worked.
+                HStack(spacing: 8) {
+                    LEDLayer(color: NSColor(Phosphor.lit), blinking: false).frame(width: 7, height: 7)
+                    Text("RIGHT OPTION WORKS IN ANY APP").font(.lcd(10)).foregroundStyle(Phosphor.dim)
+                }
+                .help("Hold Right Option anywhere to talk to Dispatch")
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    LEDLayer(color: .systemOrange, blinking: false).frame(width: 7, height: 7)
+                    Text("Right Option talks to Dispatch only while Rogerdat is in front, unless you allow all apps.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Allow All") { voice.requestAccessibility() }
+                        .buttonStyle(KeyButtonStyle())
+                        .fixedSize()
+                        .help("Opens System Settings to let Rogerdat hear Right Option in any app (Accessibility)")
                 }
             }
             if let note = voice.modelNote {
-                Text(note).font(.caption).foregroundStyle(.secondary)
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 2)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The red key: the hardware key with a red cap (Quit, like a radio's power key).
+private struct AlertKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        AlertKey(configuration: configuration)
+    }
+
+    private struct AlertKey: View {
+        var configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 6)
+            configuration.label
+                .font(.lcd(11))
+                .textCase(.uppercase)
+                .foregroundStyle(Color.white.opacity(hovering ? 1 : 0.92))
+                .padding(.horizontal, 9)
+                .frame(minHeight: 24)
+                .background(Color(red: 0.72, green: 0.16, blue: 0.14).opacity(configuration.isPressed ? 0.75 : (hovering ? 1 : 0.88)),
+                            in: shape)
+                .overlay(shape.strokeBorder(Color.black.opacity(0.55), lineWidth: 1))
+                .overlay(alignment: .top) {
+                    // Light catching the cap's top edge.
+                    shape.stroke(Color.white.opacity(0.18), lineWidth: 1)
+                        .mask(Rectangle().frame(height: 3).frame(maxHeight: .infinity, alignment: .top))
+                }
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .contentShape(shape)
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        }
     }
 }

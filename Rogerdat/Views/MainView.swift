@@ -98,6 +98,8 @@ struct MainView: View {
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Behind every screen: the radio body's gradient, a soft sheen at the top fading darker below.
+                .background { RubberSurface().ignoresSafeArea() }
                 .environment(\.sidebarVisible, columns != .detailOnly)
                 .environment(\.fullScreen, fullScreen)
                 // Screens with a title plate carry the sidebar key next to it (RadioTopBar), so the gap between

@@ -670,12 +670,14 @@ struct AgentGauges: View {
     var working: Bool
     /// In the top bar: the display plate's recessed panel and size, beside the title plate.
     var plate = false
+    /// The subscription's 5-hour and weekly limits (off where the sidebar already shows them).
+    var limits = true
 
     var body: some View {
         let usage = store.usage[accountID]
         HStack(spacing: 7) {
-            if let five = usage?.fiveHour { gauge("5H", remaining: 1 - five.current / 100) }
-            if let week = usage?.week { gauge("7D", remaining: 1 - week.current / 100) }
+            if limits, let five = usage?.fiveHour { gauge("5H", remaining: 1 - five.current / 100) }
+            if limits, let week = usage?.week { gauge("7D", remaining: 1 - week.current / 100) }
             gauge("CTX", remaining: context.map { 1 - $0.fraction })
                 .help(context.map { ContextBar.describe($0) + "\n\(Int(((1 - $0.fraction) * 100).rounded()))% left" }
                       ?? "Context left appears after the first reply")
@@ -697,7 +699,7 @@ struct AgentGauges: View {
             }
         }
         .fixedSize()
-        .help(usage.map(UsageMeter.describe) ?? "")
+        .help(limits ? usage.map(UsageMeter.describe) ?? "" : "")
     }
 
     private func gauge(_ label: String, remaining: Double?) -> some View {

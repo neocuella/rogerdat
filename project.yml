@@ -27,7 +27,11 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Your voice commands are transcribed on this Mac to control your agents.
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_IDENTITY: "-"
+        # Signed with a fixed development certificate (free Apple ID team), so macOS keeps Accessibility and
+        # microphone permission across rebuilds (an ad-hoc signature is a new app to it on every build).
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Apple Development"
+        DEVELOPMENT_TEAM: P72SA5445H
+        PROVISIONING_PROFILE_SPECIFIER: ""
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"

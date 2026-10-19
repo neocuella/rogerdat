@@ -51,8 +51,9 @@ struct AgentDetailView: View {
                                     .lineLimit(1)
                                     .help(rt.status.label)
                             }
+                            // Only this thread's context: the subscription's limits are on its sidebar row.
                             AgentGauges(accountID: agent.accountID, context: rt.context,
-                                        since: rt.turnStartedAt, working: rt.status == .working, plate: true)
+                                        since: rt.turnStartedAt, working: rt.status == .working, plate: true, limits: false)
                                 .help("\(agent.preset.displayName) permissions\(agent.isolated ? ", isolated worktree" : "")")
                             if !rt.changedFiles.isEmpty {
                                 Button { showFiles.toggle() } label: {

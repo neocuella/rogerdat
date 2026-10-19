@@ -361,6 +361,7 @@ struct DispatchSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)   // the radio's body shows through
         .radioTopBar("Dispatch")
     }
 }
