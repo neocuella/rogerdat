@@ -59,6 +59,9 @@ final class AgentRuntime {
     var status: AgentStatus = .idle
     var currentStep = ""
     var statusNote = ""
+    /// A Codex message refused because the thread is open in another app (ThreadLock): sent again in a fork
+    /// of the thread, on request ("Continue in a New Thread").
+    var refusedInOpenThread: String?
     var transcript: [TranscriptItem] = []
     var changedFiles: [String] = []
     var turnStartedAt: Date?
@@ -75,6 +78,8 @@ final class AgentRuntime {
     @ObservationIgnored private var stderrTail: [String] = []
     @ObservationIgnored private var toolItemIndex: [String: Int] = [:]
     @ObservationIgnored private var codexQueue: [String] = []
+    /// The message of the Codex turn running (or last run).
+    @ObservationIgnored private var lastCodexMessage = ""
     /// The OpenCode model's context window for this turn (from the model list), for the context battery.
     @ObservationIgnored private var openCodeWindow: Int?
     /// Bumped on every launch so callbacks from a replaced process are ignored.
@@ -206,6 +211,18 @@ final class AgentRuntime {
     }
 
     /// Continues a turn that was cut off when the app closed.
+    /// The message refused in a thread open elsewhere, sent in a fork of it: the agent carries on there with
+    /// the whole history, and the old thread stays as it is in the other app.
+    func continueInNewThread() {
+        guard let text = refusedInOpenThread, let store, let agent = store.agent(agentID),
+              let account = store.account(agent.accountID), let project = store.project(agent.projectID) else { return }
+        append(TranscriptItem(kind: .notice, text: "Continued in a new thread"))
+        store.log(agentID, .sent, text)
+        beginTurn()
+        threadWatcher = nil   // the fork is another thread: watched once its file exists
+        runCodexTurn(text, agent: agent, account: account, project: project, fork: true)
+    }
+
     func resume() {
         send("Please continue where you left off. Your last turn was interrupted.")
     }
@@ -489,6 +506,7 @@ final class AgentRuntime {
     // MARK: Turn bookkeeping
 
     private func beginTurn() {
+        refusedInOpenThread = nil
         status = .working
         currentStep = "Starting"
         statusNote = ""
@@ -682,6 +700,13 @@ final class AgentRuntime {
         switch type {
         case "system":
             if obj["subtype"] as? String == "init", let sid = obj["session_id"] as? String {
+                // Resumed, yet another ID: the thread was open in another Claude app (Claude Desktop), so Claude
+                // carries on in a copy. Said on the card; the original stays as it is there.
+                if let agent = store?.agent(agentID), let old = agent.sessionID, old != sid,
+                   let account = store?.account(agent.accountID) {
+                    let place = ClaudeSessions.holder(configDir: account.configDir, sessionID: old) ?? "another Claude app"
+                    append(TranscriptItem(kind: .notice, text: "Continued in a copy of the thread: the original is open in \(place)"))
+                }
                 saveSessionID(sid)
                 currentStep = "Thinking"
             } else if obj["subtype"] as? String == "api_retry" {
@@ -782,11 +807,13 @@ final class AgentRuntime {
 
     // MARK: Codex
 
-    private func runCodexTurn(_ text: String, agent: AgentConfig, account: Account, project: Project) {
+    /// `fork`: in a copy of the thread (its whole history), which becomes the agent's thread from then on.
+    private func runCodexTurn(_ text: String, agent: AgentConfig, account: Account, project: Project, fork: Bool = false) {
         guard let exe = Shell.resolve("codex") else { fail("Codex CLI isn't installed on this Mac. Install it from this agent's subscription page."); return }
+        lastCodexMessage = text
         var args: [String]
         if let sid = agent.sessionID {
-            args = ["exec", "resume", sid]
+            args = ["exec", fork ? "fork" : "resume", sid]
         } else {
             args = ["exec", "-C", project.path]
             if agent.isolated { args.append("--worktree") }
@@ -810,7 +837,16 @@ final class AgentRuntime {
     private func codexExited(_ code: Int32) {
         process = nil
         if status == .working {
-            fail(stderrTail.suffix(5).joined(separator: "\n").nonEmpty ?? "codex exited with code \(code)")
+            let stderr = stderrTail.suffix(5).joined(separator: "\n")
+            if stderr.contains("already has an active writer"), let agent = store?.agent(agentID),
+               let sid = agent.sessionID, let account = store?.account(agent.accountID) {
+                // The thread is open in another app (the ChatGPT app's Codex): said plainly, not Codex's log lines,
+                // and the message kept for a fork.
+                fail(ThreadLock.message(holder: ThreadLock.holder(codexHome: account.configDir, threadID: sid)))
+                refusedInOpenThread = lastCodexMessage
+            } else {
+                fail(stderr.nonEmpty ?? "codex exited with code \(code)")
+            }
         }
         if !codexQueue.isEmpty, status != .error, status != .rateLimited {
             let next = codexQueue.removeFirst()

@@ -112,6 +112,15 @@ final class AppStore {
                 rt.send(String(spec[spec.index(after: colon)...]))
                 while rt.status == .working, Date().timeIntervalSince(start) < 120 { try? await Task.sleep(for: .milliseconds(250)) }
                 print("SEND \(agent.name): \(rt.status) after \(Int(Date().timeIntervalSince(start)))s, last: \(rt.transcript.last?.text.prefix(120) ?? "")")
+                for notice in rt.transcript where notice.kind == .notice { print("NOTICE \(notice.text)") }
+                // ROGERDAT_SEND_FORK=1: then, if it was refused in a thread open elsewhere, continues in a new one.
+                if ProcessInfo.processInfo.environment["ROGERDAT_SEND_FORK"] != nil, rt.refusedInOpenThread != nil {
+                    print("REFUSED: \(rt.statusNote)")
+                    rt.continueInNewThread()
+                    while rt.status == .working, Date().timeIntervalSince(start) < 120 { try? await Task.sleep(for: .milliseconds(250)) }
+                    print("FORK \(agent.name): \(rt.status), thread \(self.agent(agent.id)?.sessionID ?? "-"), last: \(rt.transcript.last?.text.prefix(120) ?? "")")
+                    fflush(stdout)
+                }
                 fflush(stdout)
             }
         }

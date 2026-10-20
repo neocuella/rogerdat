@@ -184,12 +184,14 @@ struct AgentCard: View {
         HStack(spacing: 8) {
             // One row: who, on which plan, how much room it has left, and any words for the Chief.
             // Narrower cards drop the plan pill first, then move the gauges under the name.
+            // Context only: the subscription's 5-hour and weekly limits are on its sidebar row.
             let gauges = AgentGauges(accountID: agent.accountID, context: rt.context,
-                                     since: rt.turnStartedAt, working: rt.status == .working)
+                                     since: rt.turnStartedAt, working: rt.status == .working, limits: false)
             let name = Text(agent.name).font(.headline).fontDesign(.rounded).lineLimit(1).fixedSize()
             let pill = AccountPill(accountID: agent.accountID)
             let words = Group {
-                if rt.status != .working && rt.status != .idle {
+                // Not for failures (red light): the card already says what went wrong, in full, below.
+                if ![.working, .idle, .error, .rateLimited].contains(rt.status) {
                     // Shortened to fit (a long error would otherwise widen the card); the whole text on hover.
                     Text(statusText(rt))
                         .font(.caption.weight(.medium))
@@ -202,7 +204,7 @@ struct AgentCard: View {
             // Narrower cards drop the plan pill first, then move the gauges under the name. Chosen from the
             // card's width (measured on resize): trying each layout to see which fits re-measured them all
             // on every timer tick and cost most of the app's CPU.
-            let oneRowWidth: CGFloat = rt.status == .working ? 620 : 560
+            let oneRowWidth: CGFloat = rt.status == .working ? 480 : 420
             if headerWidth >= oneRowWidth {
                 HStack(spacing: 8) { name; pill; gauges; Spacer(minLength: 6); words }
             } else if headerWidth >= oneRowWidth - 140 {
@@ -214,6 +216,7 @@ struct AgentCard: View {
                 }
             }
             StatusLED(status: rt.status)
+                .help(statusText(rt))
             Menu { menuItems(rt) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -321,6 +324,15 @@ struct AgentCard: View {
                 Text("Out of usage on this subscription").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Continue Elsewhere…") { store.movingAgentID = agent.id }.controlSize(.small)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        } else if rt.status == .error, rt.refusedInOpenThread != nil {
+            HStack {
+                Text("Thread open in another app").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Continue in a New Thread") { rt.continueInNewThread() }.controlSize(.small)
+                    .help("Carries on in a copy of this thread, with its whole history. The original stays as it is in the other app.")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

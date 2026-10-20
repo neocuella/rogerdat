@@ -235,6 +235,7 @@ final class Dispatcher {
         switch reason {
         case .connection: "\(name) lost the connection to \(provider). Try again in a bit."
         case .signIn: "\(name)'s \(provider) subscription isn't signed in."
+        case .threadInUse(let app): "\(name)'s thread is open in \(app ?? "another app"). Close it there, then try again."
         case .other: "\(name) ran into trouble. Check the card."
         }
     }

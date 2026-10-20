@@ -34,6 +34,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.title = switch FailureReason(note) {
             case .connection: "\(agent.name) lost the connection"
             case .signIn: "\(agent.name)'s subscription isn't signed in"
+            case .threadInUse: "\(agent.name)'s thread is open in another app"
             case .other: "\(agent.name) ran into a problem"
             }
             content.categoryIdentifier = Self.updateCategory
