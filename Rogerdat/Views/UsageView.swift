@@ -36,7 +36,7 @@ struct UsageView: View {
 /// day axis runs once above them all (every timeline lines up with it), the legend once below.
 private struct UsageScreen: View {
     @Environment(AppStore.self) private var store
-    static let labelWidth: CGFloat = 136, summaryWidth: CGFloat = 132, rowHeight: CGFloat = 60
+    static let labelWidth: CGFloat = 136, summaryWidth: CGFloat = 132, rowHeight: CGFloat = 70
     /// Inset of the timelines from the page edge: the group box's padding plus a screen's own.
     static let groupPadding: CGFloat = 10, screenPadding: CGFloat = 12
 
@@ -107,7 +107,7 @@ private struct ProviderGroup: View {
                 UsageRow(account: account, now: now, shown: $readout)
                     .frame(height: UsageScreen.rowHeight)
                     .padding(.horizontal, UsageScreen.screenPadding)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
                     .background(Phosphor.screenOn.opacity(0.55), in: .rect(cornerRadius: 9))
                     .background(Phosphor.screenOff, in: .rect(cornerRadius: 9))
                     .overlay(Scanlines().clipShape(.rect(cornerRadius: 9)).allowsHitTesting(false))
@@ -195,7 +195,6 @@ private struct UsageRow: View {
                 TimelineStrip(timeline: timeline, now: now, windowName: window == .week ? "Weekly limit" : "5-hour limit") { text, x in
                     readout = text.map { Readout(text: $0, x: stripX + x) }
                 }
-                .padding(.vertical, -TimelineStrip.overhang)
             } else {
                 // OpenCode: no limits to forecast.
                 ZStack {
@@ -204,7 +203,6 @@ private struct UsageRow: View {
                     }
                     Text("NO LIMITS · PAY AS YOU GO").font(.lcd(10)).foregroundStyle(Phosphor.dim)
                 }
-                .padding(.vertical, -TimelineStrip.overhang)
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -343,7 +341,8 @@ private struct TimelineStrip: View {
             // The scale: when the window began, then each day's (or hour's) name, skipping any that would crowd.
             let labelY = top + height + Self.bottomBand / 2 + 1
             var free: CGFloat = 0
-            let first = context.resolve(Text(Self.startLabel(timeline.start, window: windowName)).font(.lcd(9)).foregroundStyle(Phosphor.dim))
+            let startText = timeline.notStarted ? "NEXT USE" : Self.startLabel(timeline.start, window: windowName)
+            let first = context.resolve(Text(startText).font(.lcd(9)).foregroundStyle(Phosphor.dim))
             context.draw(first, at: CGPoint(x: 0, y: labelY), anchor: .leading)
             free = first.measure(in: size).width + 10
             for tick in ticks {
@@ -354,8 +353,9 @@ private struct TimelineStrip: View {
                 free = at + w + 10
             }
             // NOW: this window's needle, hanging from a small lit tab.
-            if showsNow, timeline.start <= now, now <= timeline.end {
-                let nx = x(now)
+            // (Kept on the strip: a reading's reset can put the window's start a moment after now.)
+            if showsNow, now <= timeline.end {
+                let nx = min(max(0.75, x(now)), size.width - 0.75)
                 var glow = Path()
                 glow.move(to: CGPoint(x: nx, y: top - 2)); glow.addLine(to: CGPoint(x: nx, y: top + height + 3))
                 context.stroke(glow, with: .color(Phosphor.lit.opacity(0.25)), lineWidth: 5)
@@ -431,7 +431,7 @@ private struct TimelineStrip: View {
             "Expected at this pace: \(Int((level * 100).rounded()))% used, \(Int(((1 - level) * 100).rounded()))% left"
         case .runsOut: "runs out here at this pace"
         case .locked: "locked until the reset"
-        case .newWindow: "a new window: nothing read since the last reset"
+        case .newWindow: "no session running: the window starts with the next message"
         case .noData: windowName == "No limits" ? "no limits" : "no readings"
         }
         return "\(when)\n\(what)"
@@ -516,9 +516,6 @@ private struct TimelineStrip: View {
         }
     }
 
-    static let pillHeight: CGFloat = 47
-    /// How far the strip reaches past its row, above and below.
-    static let overhang: CGFloat = 6
 
     /// Brightness by how much of the limit was used: four steps, like the legend.
     static func glow(_ level: Double) -> Double {

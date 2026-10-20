@@ -925,6 +925,11 @@ struct RadioTopBar<Accessory: View>: ViewModifier {
     var accessory: Accessory
     /// An agent's screen: the speaker's LED shows its state.
     var agentStatus: AgentStatus? = nil
+    /// The screen hides its bar in full screen, sliding in with the menu bar and the window buttons beside
+    /// it: laid out as in a window then (the sidebar key with the title, never in the sidebar's row).
+    var hidesInFullScreen = false
+    /// Full screen with the bar kept, which has its own layout.
+    private var keptFullScreenBar: Bool { fullScreen && !hidesInFullScreen }
 
     /// Where the screen's middle is, and where macOS put the speaker before nudging it (window coordinates).
     /// Where the screen's middle is, and where macOS put the speaker before nudging it (window coordinates).
@@ -939,7 +944,7 @@ struct RadioTopBar<Accessory: View>: ViewModifier {
     /// sidebar closed, 14 pt from the screen's edge, and with it open the title 14 pt from the sidebar's edge (the
     /// key is in the sidebar's row then). (Measured; macOS's own spacing differs in each case.)
     private var leadingPull: CGFloat {
-        switch (fullScreen, sidebarVisible) {
+        switch (keptFullScreenBar, sidebarVisible) {
         case (false, true): 14
         case (false, false): -5
         case (true, false): 8
@@ -951,6 +956,9 @@ struct RadioTopBar<Accessory: View>: ViewModifier {
         let nudge = screenMidX > 0 && speakerMidX > 0 ? (screenMidX - speakerMidX).rounded() : 0
         return content
             .preference(key: TitleCarriesSidebarKey.self, value: true)
+            .preference(key: BarHidesInFullScreenKey.self, value: hidesInFullScreen)
+            // (The screen's own keys, on the right, follow the same layout.)
+            .environment(\.fullScreen, keptFullScreenBar)
             .navigationTitle("")
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { screenMidX = $0 }
             .toolbar {
@@ -958,7 +966,7 @@ struct RadioTopBar<Accessory: View>: ViewModifier {
                 // keys' spacing. (In full screen with the sidebar open, the key sits in the sidebar's own row.)
                 ToolbarItem(placement: .navigation) {
                     HStack(spacing: 8) {
-                        if let toggleSidebar, !(fullScreen && sidebarVisible) {
+                        if let toggleSidebar, !(keptFullScreenBar && sidebarVisible) {
                             SidebarButton(visible: sidebarVisible, toggle: toggleSidebar)
                         }
                         DisplayPlate(title: title, detail: detail)
@@ -983,8 +991,8 @@ struct RadioTopBar<Accessory: View>: ViewModifier {
 }
 
 extension View {
-    func radioTopBar(_ title: String, detail: String = "") -> some View {
-        modifier(RadioTopBar(title: title, detail: detail, accessory: EmptyView()))
+    func radioTopBar(_ title: String, detail: String = "", hidesInFullScreen: Bool = false) -> some View {
+        modifier(RadioTopBar(title: title, detail: detail, accessory: EmptyView(), hidesInFullScreen: hidesInFullScreen))
     }
 
     func radioTopBar<Accessory: View>(_ title: String, status: AgentStatus? = nil,
@@ -1019,6 +1027,12 @@ extension View {
 
 /// A screen with a title plate reports it: the plate carries the sidebar key.
 struct TitleCarriesSidebarKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// A screen whose bar hides in full screen reports it: the sidebar key stays with its title then.
+struct BarHidesInFullScreenKey: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }

@@ -3,9 +3,19 @@ import AppKit
 /// Brings the main window forward when the Dock icon is clicked. Apps that also live in the menu bar
 /// don't get this reliably by default.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // A CLI that exits before reading what's written to it (a crashed app-server, a CLI that refuses to
+        // start) must fail that write, not kill Rogerdat: by default a write to a closed pipe ends the process.
+        signal(SIGPIPE, SIG_IGN)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         InputDiagnostics.start()
+        // Test copies (a stand-in data folder) open their window even when the real app's was left closed.
+        if ProcessInfo.processInfo.environment["ROGERDAT_DATA_DIR"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainWindow.bringToFront() }
+        }
         #endif
         // With the main window closed Rogerdat lives in the menu bar only (agents keep running, Dispatch keeps
         // listening): no Dock icon, no ⌘-Tab. Opening the window brings both back.

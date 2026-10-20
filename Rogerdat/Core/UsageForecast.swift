@@ -24,6 +24,9 @@ nonisolated struct UsageTimeline: Sendable {
     /// The window shown: when it began and when it resets (the strip's left and right edges).
     var start: Date
     var end: Date
+    /// No window running: nothing used since the last one ended, so the next starts with the next message
+    /// (the strip shows the five hours that would follow).
+    var notStarted = false
 
     struct Line: Sendable {
         enum Style: Sendable { case main, warning, dim }
@@ -48,7 +51,25 @@ nonisolated struct UsageTimeline: Sendable {
                       readAt: Date? = nil, now: Date = .now) -> UsageTimeline {
         let length = length(window), count = cellCount(window)
         let percent = current?.current ?? 0
-        let resetsAt = current?.resetsAt.flatMap { $0 > now ? $0 : nil }
+        // The window's reset. A window's reset doesn't move, but between sessions (and now and then within
+        // one) the providers report "five hours from now", so a reading's reset can be later than the real
+        // one: the earliest reset still ahead, among this window's readings, is the real one. (Readings
+        // before a drop belong to an earlier window, ended early.)
+        var inWindow: [UsageSample] = []
+        for sample in samples.filter({ now.timeIntervalSince($0.at) < length && ($0.resetsAt ?? .distantPast) > now })
+            .sorted(by: { $0.at < $1.at }) {
+            if let last = inWindow.last, sample.percent < last.percent - 5 { inWindow = [] }
+            inWindow.append(sample)
+        }
+        if let current, let last = inWindow.last, current.percent < last.percent - 5 { inWindow = [] }
+        let ends = inWindow.compactMap(\.resetsAt) + [current?.resetsAt].compactMap { $0 }.filter { $0 > now }
+        // Nothing used and a reset a whole window from the reading: no session running, only the five hours
+        // one would get if it started then.
+        let idle = percent == 0 && inWindow.allSatisfy { $0.percent == 0 }
+            && current?.resetsAt.map { reset in
+                abs(reset.timeIntervalSince(readAt ?? now) - length) < 180 || reset.timeIntervalSince(now) > length - 180
+            } == true
+        let resetsAt = idle ? nil : ends.min()
         // The current window; when its reset isn't known (it ended, nothing read since), the next stretch.
         let windowEnd = resetsAt ?? now.addingTimeInterval(length)
         let windowStart = windowEnd.addingTimeInterval(-length)
@@ -81,7 +102,7 @@ nonisolated struct UsageTimeline: Sendable {
         for i in 0..<count {
             let start = windowStart.addingTimeInterval(Double(i) * cell), end = start.addingTimeInterval(cell)
             if resetsAt == nil {
-                cells.append(current == nil ? .noData : .newWindow)
+                cells.append(current == nil && sorted.isEmpty ? .noData : .newWindow)
             } else if start <= now {
                 // Used so far, by the end of this stretch (or now): the latest reading, the window starting at 0.
                 let level = end > now ? percent : (sorted.last { $0.at < end }?.percent ?? 0)
@@ -100,6 +121,9 @@ nonisolated struct UsageTimeline: Sendable {
         let stale = readAt.map { now.timeIntervalSince($0) > 3600 } ?? false
         if current == nil && sorted.isEmpty {
             lines = [Line(text: "NO READINGS", style: .main), Line(text: "NOT CHECKED YET", style: .dim)]
+        } else if resetsAt == nil {
+            lines = [Line(text: "\(Int((100 - percent).rounded()))% LEFT", style: .main),
+                     Line(text: "NO SESSION RUNNING", style: .dim), Line(text: "STARTS WITH NEXT USE", style: .dim)]
         } else {
             if let runsOutAt, runsOutAt <= now {
                 lines.append(Line(text: "OUT UNTIL RESET", style: .warning))
@@ -127,7 +151,7 @@ nonisolated struct UsageTimeline: Sendable {
         }
         markers = merged
         return UsageTimeline(cells: cells, markers: markers, lines: lines, warning: runsOutAt != nil,
-                             start: windowStart, end: windowEnd)
+                             start: windowStart, end: windowEnd, notStarted: resetsAt == nil && !(current == nil && sorted.isEmpty))
     }
 
     /// "12:37", "Fri 03:24" or "Oct 24": as close as it needs to be.

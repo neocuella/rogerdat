@@ -20,6 +20,10 @@ struct MainView: View {
     @State private var fullScreen = false
     /// The screen on show has a title plate, which carries the sidebar key.
     @State private var titleCarriesKey = false
+    /// The screen shown hides its bar in full screen (the board), laid out as in a window.
+    @State private var barHides = false
+    /// The sidebar as it was when the window started going into or out of full screen, kept through it.
+    @State private var sidebarThroughTransition: NavigationSplitViewVisibility?
     @Environment(\.openWindow) private var openWindow
 
     private static func isMainWindow(_ object: Any?) -> Bool {
@@ -28,6 +32,16 @@ struct MainView: View {
 
     /// Narrowest the sidebar can be: subscription emails and agent rows still read.
     private static let sidebarMinWidth: CGFloat = 220
+
+    /// The transition is over: the sidebar as it was, after macOS's last layout passes settle.
+    private func endTransition() {
+        guard let keep = sidebarThroughTransition else { return }
+        if columns != keep { columns = keep }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if columns != keep { columns = keep }
+            sidebarThroughTransition = nil
+        }
+    }
 
     private func toggleSidebar() {
         withAnimation(.smooth(duration: 0.25)) { columns = columns == .detailOnly ? .all : .detailOnly }
@@ -79,6 +93,13 @@ struct MainView: View {
                     Label("Dispatch", systemImage: "antenna.radiowaves.left.and.right").sidebarHover().tag(SidebarItem.dispatch)
                 }
             }
+            // A margin above the list, level with the board's cards: in a window under the bar, and in full screen
+            // on the board, whose bar hides (the same margin, so going full screen doesn't move the list against
+            // the cards). Full screen with the bar kept has the sidebar key's row above the list instead.
+            // (The list ignores content margins; an inset it keeps.)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !fullScreen || barHides { Color.clear.frame(height: 14) }
+            }
             .navigationSplitViewColumnWidth(min: Self.sidebarMinWidth, ideal: 260)
             // The column minimum alone isn't kept when macOS restores a saved (narrower) width; this holds it.
             .frame(minWidth: Self.sidebarMinWidth)
@@ -89,7 +110,7 @@ struct MainView: View {
             .toolbar {
                 // In line with the sidebar's headers. With the sidebar closed the key travels with the title
                 // plate instead (RadioTopBar), so this slot is left empty.
-                if fullScreen {
+                if fullScreen && !barHides {
                     ToolbarItem(placement: .primaryAction) {
                         if columns != .detailOnly { sidebarButton.padding(.leading, 7.5) }
                     }
@@ -107,6 +128,7 @@ struct MainView: View {
                 // them is exact; the others (the welcome screen) get it on its own here.
                 .environment(\.toggleSidebar, toggleSidebar)
                 .onPreferenceChange(TitleCarriesSidebarKey.self) { titleCarriesKey = $0 }
+                .onPreferenceChange(BarHidesInFullScreenKey.self) { barHides = $0 }
                 .toolbar {
                     if !titleCarriesKey && !(fullScreen && columns != .detailOnly) {
                         ToolbarItem(placement: .navigation) { sidebarButton }
@@ -114,11 +136,27 @@ struct MainView: View {
                     }
                 }
         }
+        // Going into or out of full screen, the window passes through sizes too narrow for the sidebar and
+        // macOS collapses it. It's the person's choice, not the window's: whatever it was is kept.
+        .onChange(of: columns) { _, new in
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["ROGERDAT_FULLSCREEN_TRIP"] != nil {
+                NSLog("Rogerdat: sidebar -> %@ (keeping %@)", "\(new)", "\(String(describing: sidebarThroughTransition))")
+            }
+            #endif
+            if let keep = sidebarThroughTransition, new != keep { columns = keep }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) {
+            if Self.isMainWindow($0.object) { sidebarThroughTransition = columns }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) {
-            if Self.isMainWindow($0.object) { fullScreen = true }
+            if Self.isMainWindow($0.object) { fullScreen = true; endTransition() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
-            if Self.isMainWindow($0.object) { fullScreen = false }
+            if Self.isMainWindow($0.object) { fullScreen = false; sidebarThroughTransition = columns }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) {
+            if Self.isMainWindow($0.object) { endTransition() }
         }
         .sheet(isPresented: Binding(get: { store.editingAgentID != nil },
                                     set: { if !$0 { store.editingAgentID = nil } })) {
@@ -167,6 +205,14 @@ struct MainView: View {
             }
             // Debug: ROGERDAT_SIDEBAR_HIDDEN=1 starts with the sidebar collapsed, for screenshots.
             if ProcessInfo.processInfo.environment["ROGERDAT_SIDEBAR_HIDDEN"] != nil { columns = .detailOnly }
+            // Debug: ROGERDAT_FULLSCREEN_TRIP=1 goes into full screen and back out, logging the sidebar.
+            if ProcessInfo.processInfo.environment["ROGERDAT_FULLSCREEN_TRIP"] != nil {
+                for delay in [1.0, 7.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        NSApp.windows.first { Self.isMainWindow($0) }?.toggleFullScreen(nil)
+                    }
+                }
+            }
             // Debug: ROGERDAT_FULLSCREEN=1 opens the window in full screen, for screenshots.
             if ProcessInfo.processInfo.environment["ROGERDAT_FULLSCREEN"] != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {

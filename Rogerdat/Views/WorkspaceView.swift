@@ -5,7 +5,6 @@ import SwiftUI
 /// keeps its slot while open, empty slots wait as bays, and more cards go to further pages.
 struct WorkspaceView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.fullScreen) private var fullScreen
     @Binding var showNewAgent: Bool
     @State private var page = 0
 
@@ -18,8 +17,20 @@ struct WorkspaceView: View {
                     .id(id)
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
             } else {
-                grid
-                    .transition(.opacity)
+                // In a scroll view (that never scrolls) like every other screen, so the top bar treats it the
+                // same: blended into the board, its background showing only on hover. (Without one, macOS
+                // draws the bar's background all the time, a band with a line under it.)
+                GeometryReader { geo in
+                    ScrollView {
+                        grid.frame(width: geo.size.width, height: geo.size.height)
+                    }
+                    .scrollDisabled(true)
+                    .scrollIndicators(.never)
+                }
+                // In full screen the cards take the whole screen: the top bar hides, sliding in (with the menu
+                // bar) when the pointer reaches the top edge.
+                .windowToolbarFullScreenVisibility(.onHover)
+                .transition(.opacity)
             }
         }
         .animation(.smooth(duration: 0.3), value: store.expandedAgentID)
@@ -74,8 +85,7 @@ struct WorkspaceView: View {
                 }
             }
             .padding(.horizontal, 16)
-            // Full screen has no line under the bar, whose lower part is already empty: no extra gap there.
-            .padding(.top, fullScreen ? 0 : 12)
+            .padding(.top, 12)
             .padding(.bottom, 12)
             // Clicking the board around the cards tunes the console back to Dispatch.
             .background { Color.clear.contentShape(.rect).onTapGesture { store.clearSelection() } }
@@ -85,7 +95,7 @@ struct WorkspaceView: View {
             .onChange(of: pages) { if page >= pages { page = pages - 1 } }
         }
         // The radio's speaker at the top, its console at the bottom.
-        .radioTopBar("Agent Board")
+        .radioTopBar("Agent Board", hidesInFullScreen: true)
         // The board's bottom is the radio: type to Dispatch on its LCD, or hold the talk button.
         .safeAreaBar(edge: .bottom) { DispatchConsole() }
     }
