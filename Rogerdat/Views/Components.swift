@@ -383,3 +383,39 @@ struct PhosphorLinkStyle: ButtonStyle {
 extension ButtonStyle where Self == PhosphorLinkStyle {
     static var phosphorLink: PhosphorLinkStyle { PhosphorLinkStyle() }
 }
+
+// MARK: Action button
+
+/// A button for what to do next (Continue in a New Thread): green on a faint green panel, brighter on hover,
+/// pressed in on click. `large` for the conversation's bars, small for a card's footer.
+struct PhosphorActionStyle: ButtonStyle {
+    var large = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ActionBody(configuration: configuration, large: large)
+    }
+
+    private struct ActionBody: View {
+        var configuration: ButtonStyleConfiguration
+        var large: Bool
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+
+        var body: some View {
+            let lit = hovering && enabled
+            let shape = RoundedRectangle(cornerRadius: large ? 8 : 6)
+            configuration.label
+                .font(large ? .callout.weight(.medium) : .caption.weight(.medium))
+                .foregroundStyle(Phosphor.accent.opacity(enabled ? (lit ? 1 : 0.85) : 0.4))
+                .padding(.horizontal, large ? 12 : 8)
+                .padding(.vertical, large ? 6 : 3)
+                .background(Phosphor.accent.opacity(configuration.isPressed ? 0.26 : lit ? 0.18 : 0.08), in: shape)
+                .overlay(shape.strokeBorder(Phosphor.accent.opacity(lit ? 0.5 : 0.2), lineWidth: 1))
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .contentShape(shape)
+                .trackingHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: lit)
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        }
+    }
+}

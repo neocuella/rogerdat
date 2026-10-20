@@ -31,6 +31,9 @@ struct FloatingBar: View {
                 } else if let agent, let rt, rt.status == .interrupted {
                     interruptedCard(agent, rt)
                         .glassEffectID("card", in: glass)
+                } else if let agent, let rt, rt.status == .error, rt.refusedInOpenThread != nil {
+                    openElsewhereCard(agent, rt)
+                        .glassEffectID("card", in: glass)
                 } else if !feedback.isEmpty {
                     Text(feedback)
                         .font(.callout)
@@ -51,6 +54,7 @@ struct FloatingBar: View {
         .padding(.bottom, cardsOnly ? 8 : 16)
         .animation(.smooth(duration: 0.35), value: rt?.status)
         .animation(.smooth(duration: 0.35), value: rt?.pendingDenials.count)
+        .animation(.smooth(duration: 0.35), value: rt?.refusedInOpenThread)
         .animation(.smooth(duration: 0.35), value: feedback)
         .onAppear {
             if !cardsOnly { voice.barsOnScreen += 1 }
@@ -157,8 +161,22 @@ struct FloatingBar: View {
             Text("\(agent.name) was interrupted when Rogerdat closed").font(.callout.weight(.medium))
             Spacer()
             Button("Resume") { rt.resume() }
-                .buttonStyle(.glassProminent)
-                .tint(agent.color)
+                .buttonStyle(PhosphorActionStyle(large: true))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+
+    /// The message was refused: the thread is open in another app (ThreadLock). Carrying on in a fork of it.
+    private func openElsewhereCard(_ agent: AgentConfig, _ rt: AgentRuntime) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "rectangle.on.rectangle").foregroundStyle(.secondary)
+            Text("\(agent.name)'s thread is open in another app").font(.callout.weight(.medium))
+            Spacer()
+            Button("Continue in a New Thread") { rt.continueInNewThread() }
+                .buttonStyle(PhosphorActionStyle(large: true))
+                .help("Carries on in a copy of this thread, with its whole history. The original stays as it is in the other app.")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -178,10 +196,9 @@ struct FloatingBar: View {
                         .help(denial.rule)
                     Spacer()
                     Button("Allow Once") { rt.allow(denial, always: false) }
-                        .buttonStyle(.glass)
+                        .buttonStyle(PhosphorActionStyle(large: true))
                     Button("Always Allow") { rt.allow(denial, always: true) }
-                        .buttonStyle(.glassProminent)
-                        .tint(.orange)
+                        .buttonStyle(PhosphorActionStyle(large: true))
                         .help("Remember for \(agent.name): \(denial.rule)")
                 }
             }

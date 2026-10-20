@@ -44,7 +44,8 @@ struct AgentDetailView: View {
                     // context, the turn's time; plan and project are on the sidebar row), then the keys at the edge.
                     ToolbarItem(placement: .primaryAction) {
                         HStack(spacing: 8) {
-                            if rt.status != .working && rt.status != .idle {
+                            // Not for failures (the speaker's red light): the conversation says what went wrong.
+                            if ![.working, .idle, .error, .rateLimited].contains(rt.status) {
                                 Text(rt.statusNote.nonEmpty ?? rt.status.label)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(rt.status.color)

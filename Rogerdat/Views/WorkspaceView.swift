@@ -314,8 +314,8 @@ struct AgentCard: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                 Text(denial.summary).font(.caption).lineLimit(1)
                 Spacer()
-                Button("Allow Once") { rt.allow(denial, always: false) }.controlSize(.small)
-                Button("Always") { rt.allow(denial, always: true) }.controlSize(.small)
+                Button("Allow Once") { rt.allow(denial, always: false) }.buttonStyle(PhosphorActionStyle())
+                Button("Always") { rt.allow(denial, always: true) }.buttonStyle(PhosphorActionStyle())
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -323,7 +323,7 @@ struct AgentCard: View {
             HStack {
                 Text("Out of usage on this subscription").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Continue Elsewhere…") { store.movingAgentID = agent.id }.controlSize(.small)
+                Button("Continue Elsewhere…") { store.movingAgentID = agent.id }.buttonStyle(PhosphorActionStyle())
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -331,7 +331,8 @@ struct AgentCard: View {
             HStack {
                 Text("Thread open in another app").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Continue in a New Thread") { rt.continueInNewThread() }.controlSize(.small)
+                Button("Continue in a New Thread") { rt.continueInNewThread() }
+                    .buttonStyle(PhosphorActionStyle())
                     .help("Carries on in a copy of this thread, with its whole history. The original stays as it is in the other app.")
             }
             .padding(.horizontal, 12)
@@ -340,7 +341,7 @@ struct AgentCard: View {
             HStack {
                 Text("Interrupted when Rogerdat closed").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Resume") { rt.resume() }.controlSize(.small)
+                Button("Resume") { rt.resume() }.buttonStyle(PhosphorActionStyle())
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
