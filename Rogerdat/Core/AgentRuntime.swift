@@ -302,6 +302,9 @@ final class AgentRuntime {
     /// here; earlier parts load as the conversation is scrolled up (`loadOlderHistory`).
     func loadHistoryIfNeeded() {
         guard !historyRequested, let store, let agent = store.agent(agentID) else { return }
+        // Asked once, even with no thread yet: a thread started here is all on screen already, and reading
+        // its file once it exists would add the conversation a second time.
+        historyRequested = true
         // Newest first: the current thread, then earlier subscriptions' threads (if the agent moved).
         var queue: [HistorySource] = []
         if let sid = agent.sessionID, let account = store.account(agent.accountID) {
@@ -314,7 +317,6 @@ final class AgentRuntime {
             }
         }
         guard !queue.isEmpty else { return }
-        historyRequested = true
         olderHistory = queue
         hasOlderHistory = true
         Task {
