@@ -82,7 +82,18 @@ struct EditAgentSheet: View {
                         LabeledContent("Subscription",
                                        value: account.map { "\($0.provider.displayName) · \($0.label)" } ?? "Unknown")
                         LabeledContent("Project", value: store.project(agent.projectID)?.name ?? "Unknown")
-                        LabeledContent("Thread", value: threadLabel(agent))
+                        LabeledContent("Thread") {
+                            HStack(spacing: 8) {
+                                Text(threadLabel(agent)).lineLimit(1).truncationMode(.tail)
+                                if RenameThreadSheet.available(agent, in: store) {
+                                    Button("Rename…") {
+                                        dismiss()
+                                        store.renamingAgentID = agentID
+                                    }
+                                    .disabled(rt.status == .working)
+                                }
+                            }
+                        }
                         LabeledContent("Isolated", value: agent.isolated ? "Own git worktree" : "No")
                         if store.accounts.count > 1 {
                             Button("Continue on Another Subscription…") {

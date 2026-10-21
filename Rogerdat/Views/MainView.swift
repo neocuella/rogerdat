@@ -166,6 +166,10 @@ struct MainView: View {
                                     set: { if !$0 { store.movingAgentID = nil } })) {
             if let id = store.movingAgentID { MoveAgentSheet(agentID: id) }
         }
+        .sheet(isPresented: Binding(get: { store.renamingAgentID != nil },
+                                    set: { if !$0 { store.renamingAgentID = nil } })) {
+            if let id = store.renamingAgentID { RenameThreadSheet(agentID: id) }
+        }
         .sheet(item: $newAgentRequest) { request in
             NewAgentSheet(onCreate: { id in
                 selection = .workspace

@@ -11,6 +11,7 @@
 		0D901834D988A78BD6AA4585 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE949FE622081D7ACB6F2B0D /* AppDelegate.swift */; };
 		1401C29DFE988637EA467FE4 /* EditAgentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669ADD1FB89B4DAEDAC7079C /* EditAgentSheet.swift */; };
 		19418AB57B239331BFF460F5 /* ActivityLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BE86049DF9A3B6CC2247479 /* ActivityLog.swift */; };
+		231337F21195BB159B7F6A8C /* RenameThreadSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D8B7719A056EB50D593E898 /* RenameThreadSheet.swift */; };
 		235E0A16CB1DD32302EE8CE3 /* FileWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBF655918A34EC417F027CD /* FileWatcher.swift */; };
 		2481721D0A47454AD0C4983E /* DispatchVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1E0D39069F08BF949455F0D /* DispatchVoice.swift */; };
 		28E753563451ABB9066D1C75 /* AgentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D1C68CBDC98D33D1F8BB34 /* AgentDetailView.swift */; };
@@ -38,6 +39,7 @@
 		7BB0B49EFA2002C69E853D3F /* VoiceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B626E9C5B3949C15F6978917 /* VoiceController.swift */; };
 		7E5F294EBCAB565D31E52B28 /* DispatchParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C438E4EDBE1B0E99EC73170 /* DispatchParser.swift */; };
 		82B34880E4EE56B0CCE65D4C /* ToolInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF2CF8EE0BDBF621AC77E94C /* ToolInstaller.swift */; };
+		8D09FA6DE17E7F9B1D3A3BEB /* ThreadNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AFD96196E8769382E602DEF /* ThreadNames.swift */; };
 		8D8EE785AF43B89A5C35D9F3 /* FileTail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BA60C27E60567D9E7E1705A /* FileTail.swift */; };
 		922976AF33EC54E666348200 /* Deadline.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1621A40FD65D8F2E40E583 /* Deadline.swift */; };
 		926304DADA3E2E8382649FCE /* CodexDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB639A27C6DD033D8824E7D4 /* CodexDatabase.swift */; };
@@ -90,6 +92,8 @@
 		4422A008DB515864B4DF7A6E /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
 		447BF2E4A751BB541EF4B7AE /* AgentFormParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFormParts.swift; sourceTree = "<group>"; };
 		4A8D606BC70C532C2823A008 /* Dispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dispatcher.swift; sourceTree = "<group>"; };
+		4AFD96196E8769382E602DEF /* ThreadNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadNames.swift; sourceTree = "<group>"; };
+		4D8B7719A056EB50D593E898 /* RenameThreadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenameThreadSheet.swift; sourceTree = "<group>"; };
 		500E6619941FD56C13F85261 /* LoginSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSession.swift; sourceTree = "<group>"; };
 		5C79633533FF896E77226F04 /* SetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViews.swift; sourceTree = "<group>"; };
 		669ADD1FB89B4DAEDAC7079C /* EditAgentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditAgentSheet.swift; sourceTree = "<group>"; };
@@ -163,6 +167,7 @@
 				18DEC3F61AC5925683EED9D7 /* MenuBarView.swift */,
 				3AD7876E58ECAA8E8D5F16BC /* MoveAgentSheet.swift */,
 				CD39C23194EA1BB7A136B668 /* NewAgentSheet.swift */,
+				4D8B7719A056EB50D593E898 /* RenameThreadSheet.swift */,
 				5C79633533FF896E77226F04 /* SetupViews.swift */,
 				1DDCBCF8DEF0FDDF0F63F63F /* ToolViews.swift */,
 				6EBE82FA193533C80FC25E70 /* UsageView.swift */,
@@ -208,6 +213,7 @@
 				E42B9B9E367FEC9A43AFC5AE /* PipeLines.swift */,
 				AD60C2D82FC98EA78CE39BD3 /* SessionDiscovery.swift */,
 				7651BED26323753A17358E7E /* Shell.swift */,
+				4AFD96196E8769382E602DEF /* ThreadNames.swift */,
 				BF2CF8EE0BDBF621AC77E94C /* ToolInstaller.swift */,
 				264624FED706560EB2C35F5F /* Usage.swift */,
 				F292A23075E49CFFACACAAF2 /* UsageForecast.swift */,
@@ -376,11 +382,13 @@
 				48C5F1E2CB148BAA1EF091FC /* Notifier.swift in Sources */,
 				AF1245272596DFE6C5C9A0F2 /* OpenCode.swift in Sources */,
 				FC8E2D781436FDF7A830DAF7 /* PipeLines.swift in Sources */,
+				231337F21195BB159B7F6A8C /* RenameThreadSheet.swift in Sources */,
 				57BA26D4B78F2E27A6AD2F9A /* RogerdatApp.swift in Sources */,
 				6CCAF14AB26F3035845AA9A7 /* SessionDiscovery.swift in Sources */,
 				AB250A6757498AAAC0A8EFA4 /* SetupViews.swift in Sources */,
 				0A13B4134D82DA2B313BC6CC /* Shell.swift in Sources */,
 				FDF38E2DE396CCFCB89AB640 /* SpeechListener.swift in Sources */,
+				8D09FA6DE17E7F9B1D3A3BEB /* ThreadNames.swift in Sources */,
 				82B34880E4EE56B0CCE65D4C /* ToolInstaller.swift in Sources */,
 				E9B298F98C63CF571916EFBD /* ToolViews.swift in Sources */,
 				DF70495907450FFC6C002CC4 /* Usage.swift in Sources */,

@@ -229,6 +229,36 @@ final class AgentRuntime {
 
     var isRunning: Bool { process?.isRunning == true }
 
+    /// Renames the thread in its CLI's own records (ThreadNames), so the provider's apps show it too.
+    /// Returns why it couldn't, or nil.
+    func renameThread(_ name: String) async -> String? {
+        guard let store, let agent = store.agent(agentID), let sid = agent.sessionID,
+              let account = store.account(agent.accountID) else { return "This thread hasn't started yet." }
+        guard status != .working else { return "\(agent.name) is working. Rename the thread once it's done." }
+        let failure: String?
+        switch account.provider {
+        case .claude:
+            // A running Claude keeps the old name in memory and writes it back to the file: stopped first,
+            // it starts again on the next message and reads the new name.
+            if let old = process {
+                restartProcessQuietly()
+                for _ in 0..<30 where old.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
+            }
+            failure = await Task.detached {
+                guard let file = HistoryLoader.threadFile(account: account, sessionID: sid) else {
+                    return "Couldn't find the thread's file."
+                }
+                return ThreadNames.setClaude(file: file, sessionID: sid, name: name) ? nil : "Couldn't write to the thread's file."
+            }.value
+        case .codex:
+            failure = await ThreadNames.setCodex(account: account, threadID: sid, name: name)
+        case .opencode:
+            failure = "OpenCode threads can't be renamed from Rogerdat yet."
+        }
+        if failure == nil { store.updateAgent(agentID) { $0.threadTitle = name } }
+        return failure
+    }
+
     // MARK: Public
 
     func send(_ text: String) {

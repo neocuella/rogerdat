@@ -34,8 +34,8 @@ enum AppGuide {
     - Card header: name, plan, and batteries. 5H and 7D are what's left of the subscription's 5-hour and \
     weekly limits; CTX is how much room is left in the thread's context. Green, then amber at 30%, red at 10%.
     - The LED on a card: blinking green working, amber needs the Chief, red a problem, dark idle.
-    - A card's menu (the dots) has Expand, Edit, Continue on Another Subscription, Open in Terminal, Stop, \
-    Close Card.
+    - A card's menu (the dots) has Expand, Edit, Rename Thread (Claude and Codex, once the thread has started; \
+    the name shows in their own apps too), Continue on Another Subscription, Open in Terminal, Stop, Close Card.
 
     Console (bottom): type to Dispatch or to the selected agent, Return to send. The talk key on the right: \
     click to talk, click again to send. Or hold Right Option anywhere (needs Accessibility allowed) and let go \

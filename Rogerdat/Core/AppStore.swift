@@ -55,6 +55,8 @@ final class AppStore {
     var editingAgentID: UUID?
     /// The agent whose "Continue on another subscription" sheet is open.
     var movingAgentID: UUID?
+    /// The agent whose Rename Thread sheet is open.
+    var renamingAgentID: UUID?
     /// The agent currently on screen in the main window, used to skip redundant notifications.
     @ObservationIgnored var visibleAgentID: UUID?
     /// Captured from SwiftUI so non-view code can reopen the main window.

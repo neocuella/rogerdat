@@ -241,6 +241,10 @@ struct AgentCard: View {
     private func menuItems(_ rt: AgentRuntime) -> some View {
         Button("Expand", systemImage: "arrow.up.left.and.arrow.down.right") { store.expandedAgentID = agent.id }
         Button("Edit…", systemImage: "slider.horizontal.3") { store.editingAgentID = agent.id }
+        if store.account(agent.accountID)?.provider != .opencode {
+            Button("Rename Thread…", systemImage: "pencil") { store.renamingAgentID = agent.id }
+                .disabled(!RenameThreadSheet.available(agent, in: store) || rt.status == .working)
+        }
         Button("Continue on Another Subscription…", systemImage: "arrow.right.arrow.left") {
             store.movingAgentID = agent.id
         }
