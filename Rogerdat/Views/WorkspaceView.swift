@@ -270,7 +270,6 @@ struct AgentCard: View {
                     }
                     ForEach(items) { item in
                         TailLine(item: item, tint: agent.color).id(item.id)
-                            .modifier(EdgeShrink())
                     }
                     if rt.status == .working {
                         Text("› \(rt.currentStep)")
@@ -426,18 +425,6 @@ private struct Bubble: ViewModifier {
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(fill, in: .rect(cornerRadius: 8))
-    }
-}
-
-/// Messages shrink and dim a little as they reach the card's top or bottom edge, like text curving away on a
-/// small screen. Applied while drawing (no relayout), so scrolling stays cheap.
-private struct EdgeShrink: ViewModifier {
-    func body(content: Content) -> some View {
-        content.scrollTransition(.interactive.threshold(.visible(0.5)), axis: .vertical) { view, phase in
-            view
-                .scaleEffect(1 - 0.06 * abs(phase.value), anchor: phase.value < 0 ? .bottom : .top)
-                .opacity(1 - 0.35 * abs(phase.value))
-        }
     }
 }
 
