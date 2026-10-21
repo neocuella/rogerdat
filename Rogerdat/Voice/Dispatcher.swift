@@ -186,35 +186,65 @@ final class Dispatcher {
         let images = run.flatMap(\.imagePaths).count
         if images > 0 { lines.append("Images created or shown: \(images)") }
         lines.append("Final message: \(rt.lastAgentMessage.prefix(1500))")
-        if let started = rt.turnStartedAt { lines.append("Took about \(max(1, Int(Date.now.timeIntervalSince(started) / 60))) min.") }
+        if let length = rt.turnLength { lines.append("Took about \(max(1, Int(length / 60))) min.") }
         return lines.joined(separator: "\n")
     }
 
     // MARK: Announcements
 
-    /// What Dispatch says on its own when an agent's turn ends, or nil to stay quiet.
-    func announcement(for agentID: UUID) async -> String? {
-        guard let agent = store.agent(agentID) else { return nil }
+    /// Why an agent's turn that just ended isn't worth a radio call, or nil if it is. Decided as the turn ends,
+    /// so a quick answer stays quick however long its call would wait behind the Chief or other calls.
+    func skipReason(for agentID: UUID) -> String? {
         let level = store.dispatchSettings.announce
-        guard level != .off else { return nil }
+        guard level != .off else { return "announcements are off" }
         let rt = store.runtime(for: agentID)
-        let minutes = rt.turnStartedAt.map { Date.now.timeIntervalSince($0) / 60 } ?? 0
         switch rt.status {
         case .done:
             // Short runs (a quick answer) aren't worth a radio call unless the Chief wants everything.
-            guard level == .everything || minutes >= 1 else { return nil }
-            if brain.isAvailable, let summary = await brain.summarize(agent: agent, digest: digest(for: agent)) {
-                return summary
-            }
-            return "\(agent.name)'s 10-23, finished."
-        case .needsYou:
-            if let denial = rt.pendingDenials.first { return "\(agent.name) needs your OK to \(denial.summary.lowercasedFirst)." }
-            let question = Radio.firstSentence(rt.lastAgentMessage)
-            return question.isEmpty ? "\(agent.name) has traffic for you." : "\(agent.name) has traffic for you: \(question)"
-        case .rateLimited: return "\(agent.name)'s 10-7. Out of usage on that subscription."
-        case .error: return failureLine(agent.name, reason: FailureReason(rt.statusNote), provider: providerName(agent))
-        case .idle, .working, .interrupted: return nil
+            let length = rt.turnLength ?? 0
+            return level == .everything || length >= 60 ? nil : "finished in \(Int(length.rounded())) s (under a minute)"
+        case .needsYou, .rateLimited, .error: return nil
+        case .idle, .working, .interrupted: return "nothing to report (\(rt.status.label.lowercased()))"
         }
+    }
+
+    /// One radio call for agents whose turns ended (in the order they ended): finished runs summarized
+    /// together in one brain request, then a line each for the rest. Also says who was left out, and why.
+    func announcement(for agentIDs: [UUID]) async -> (text: String?, skipped: [(UUID, String)]) {
+        var lines: [String?] = [], finished: [AgentConfig] = [], finishedAt: Int?
+        var skipped: [(UUID, String)] = []
+        for id in agentIDs {
+            guard let agent = store.agent(id) else { continue }
+            let rt = store.runtime(for: id)
+            switch rt.status {
+            case .done:
+                if finishedAt == nil { finishedAt = lines.count; lines.append(nil) }
+                finished.append(agent)
+            case .needsYou:
+                if let denial = rt.pendingDenials.first {
+                    lines.append("\(agent.name) needs your OK to \(denial.summary.lowercasedFirst).")
+                } else {
+                    let question = Radio.firstSentence(rt.lastAgentMessage)
+                    lines.append(question.isEmpty ? "\(agent.name) has traffic for you." : "\(agent.name) has traffic for you: \(question)")
+                }
+            case .rateLimited: lines.append("\(agent.name)'s 10-7. Out of usage on that subscription.")
+            case .error: lines.append(failureLine(agent.name, reason: FailureReason(rt.statusNote), provider: providerName(agent)))
+            // Busy again (the Chief sent it more) before its call came up.
+            case .idle, .working, .interrupted: skipped.append((id, "\(rt.status.label.lowercased()) again before its call"))
+            }
+        }
+        if let finishedAt {
+            let fallback = finished.map { "\($0.name)'s 10-23, finished." }.joined(separator: " ")
+            var summary: String?
+            if brain.isAvailable {
+                summary = finished.count == 1
+                    ? await brain.summarize(agent: finished[0], digest: digest(for: finished[0]))
+                    : await brain.summarize(runs: finished.map { ($0, digest(for: $0)) })
+            }
+            lines[finishedAt] = summary ?? fallback
+        }
+        let text = lines.compactMap { $0 }.joined(separator: " ")
+        return (text.isEmpty ? nil : text, skipped)
     }
 
     /// One line for several agents that failed together (usually one provider having an outage).

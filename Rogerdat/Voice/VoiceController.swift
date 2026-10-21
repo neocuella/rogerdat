@@ -38,9 +38,10 @@ final class VoiceController {
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     /// The microphone starting up (stop and cancel wait for it).
     @ObservationIgnored private var startTask: Task<Void, Never>?
-    /// What Dispatch still has to announce (spoken one at a time, never over the Chief): an agent's finished
-    /// turn, or failures that came together.
-    private enum Announcement: Equatable { case agent(UUID), failures([UUID]) }
+    /// What Dispatch still has to announce (spoken one at a time, never over the Chief): agents' ended turns
+    /// (all those waiting go out as one call), failures that came together, or a call that was ready while the
+    /// Chief was talking (said once he's done, never dropped).
+    private enum Announcement: Equatable { case agent(UUID), failures([UUID]), ready([UUID], String) }
     @ObservationIgnored private var announceQueue: [Announcement] = []
     /// Failures collected for a moment before they're announced together.
     @ObservationIgnored private var failureBatch: [UUID] = []
@@ -74,9 +75,38 @@ final class VoiceController {
                 rt.status = .done
                 rt.turnStartedAt = .now.addingTimeInterval(-300)
                 let start = Date()
-                let text = await dispatcher.announcement(for: agent.id) ?? "(nothing)"
+                let text = await dispatcher.announcement(for: [agent.id]).text ?? "(nothing)"
                 print("ANNOUNCE [\(String(format: "%.1f", Date().timeIntervalSince(start)))s]: \(text)")
                 fflush(stdout)
+            }
+        }
+        // Debug: ROGERDAT_ANNOUNCE_TOGETHER=<long>,<long>,<quick> ends those agents' turns while the Chief is
+        // talking (two long runs and a quick one), then talks over the call as it's being put together: the
+        // quick one is skipped, the long ones come out as one call once he's done.
+        if let list = ProcessInfo.processInfo.environment["ROGERDAT_ANNOUNCE_TOGETHER"] {
+            let agents = list.split(separator: ",").compactMap { store.agent(named: String($0)) }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                phase = .thinking
+                for (index, agent) in agents.enumerated() {
+                    let rt = store.runtime(for: agent.id)
+                    rt.loadHistoryIfNeeded()
+                    rt.status = .done
+                    rt.turnStartedAt = .now.addingTimeInterval(index == 2 ? -10 : -Double(120 + index * 60))
+                    rt.turnEndedAt = .now
+                    queueAnnouncement(agent.id)
+                }
+                try? await Task.sleep(for: .seconds(4))
+                print("CHIEF DONE"); fflush(stdout)
+                phase = .idle
+                drainAnnouncements()
+                try? await Task.sleep(for: .milliseconds(300))
+                print("CHIEF TALKS AGAIN"); fflush(stdout)
+                phase = .thinking
+                try? await Task.sleep(for: .seconds(15))
+                print("CHIEF DONE AGAIN, queued: \(announceQueue.count)"); fflush(stdout)
+                phase = .idle
+                drainAnnouncements()
             }
         }
         if let line = ProcessInfo.processInfo.environment["ROGERDAT_VOICE_SAY"] {
@@ -191,6 +221,11 @@ final class VoiceController {
 
     private func queueAnnouncement(_ id: UUID) {
         guard store.dispatchSettings.announce != .off else { return }
+        // Worth a call or not is decided now, as the turn ends, not when the call's turn comes.
+        if let reason = dispatcher.skipReason(for: id) {
+            DispatchMemory.logCall(about: agentNames([id]), note: reason)
+            return
+        }
         // Failures wait a moment for others: when a provider has an outage several agents fail together,
         // and Dispatch makes one call for all of them instead of one each.
         if store.runtime(for: id).status == .error {
@@ -214,23 +249,45 @@ final class VoiceController {
     }
 
     private func drainAnnouncements() {
-        guard !announcing, phase == .idle, !announceQueue.isEmpty else { return }
+        guard !announcing, phase == .idle, let next = announceQueue.first else { return }
         announcing = true
-        let next = announceQueue.removeFirst()
+        var ids: [UUID]
+        switch next {
+        case .agent:
+            // Every agent waiting goes into this one call, in the order their turns ended.
+            ids = announceQueue.compactMap { if case .agent(let id) = $0 { id } else { nil } }
+            announceQueue.removeAll { if case .agent = $0 { true } else { false } }
+        case .failures(let failed), .ready(let failed, _):
+            ids = failed
+            announceQueue.removeFirst()
+        }
         Task {
             defer {
                 announcing = false
                 drainAnnouncements()
             }
-            let ids: [UUID], line: String?
+            let started = Date()
+            let line: String?
             switch next {
-            case .agent(let id): ids = [id]; line = await dispatcher.announcement(for: id)
-            case .failures(let failed): ids = failed; line = dispatcher.failureAnnouncement(for: failed)
+            case .agent:
+                let call = await dispatcher.announcement(for: ids)
+                for (id, reason) in call.skipped { DispatchMemory.logCall(about: agentNames([id]), note: reason) }
+                ids.removeAll { id in call.skipped.contains { $0.0 == id } }
+                line = call.text
+            case .failures: line = dispatcher.failureAnnouncement(for: ids)
+            case .ready(_, let ready): line = ready
             }
-            guard let text = line, phase == .idle else { return }
+            guard let text = line else { return }
+            // The Chief started talking while the call was being put together: it waits for him, first in line.
+            guard phase == .idle else {
+                announceQueue.insert(.ready(ids, text), at: 0)
+                return
+            }
+            let milliseconds = Int(Date.now.timeIntervalSince(started) * 1000)
             #if DEBUG
             // Debug: ROGERDAT_MUTE=1 logs what Dispatch would announce instead of saying it.
             if ProcessInfo.processInfo.environment["ROGERDAT_MUTE"] != nil {
+                DispatchMemory.logCall(about: agentNames(ids), said: text, note: "muted (debug)", milliseconds: milliseconds)
                 print("ANNOUNCE: \(text)"); fflush(stdout)
                 return
             }
@@ -243,12 +300,20 @@ final class VoiceController {
             show()
             applyVoiceSettings()
             await voice.speak(text)
-            guard phase == .replying else { return }   // the Chief started talking meanwhile
+            guard phase == .replying else {
+                // The Chief started talking over it: not repeated, since he's answering or moving on.
+                DispatchMemory.logCall(about: agentNames(ids), said: text, note: "cut off: the Chief started talking",
+                                       milliseconds: milliseconds)
+                return
+            }
+            DispatchMemory.logCall(about: agentNames(ids), said: text, milliseconds: milliseconds)
             phase = .idle
             hide()
             try? await Task.sleep(for: .milliseconds(400))
         }
     }
+
+    private func agentNames(_ ids: [UUID]) -> [String] { ids.compactMap { store.agent($0)?.name } }
 
     func requestAccessibility() { HotkeyMonitor.requestAccessibility() }
 

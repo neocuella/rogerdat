@@ -65,6 +65,9 @@ final class AgentRuntime {
     var transcript: [TranscriptItem] = []
     var changedFiles: [String] = []
     var turnStartedAt: Date?
+    /// When the last turn ended (nil while one runs): Dispatch judges a turn by its real length, however long
+    /// its radio call waits.
+    var turnEndedAt: Date?
     var pendingDenials: [PermissionDenial] = []
     /// How full this thread's context window is, when the CLI has reported it.
     var context: ContextUsage?
@@ -228,6 +231,11 @@ final class AgentRuntime {
     }
 
     var isRunning: Bool { process?.isRunning == true }
+
+    /// How long the last turn took (so far, while one runs).
+    var turnLength: TimeInterval? {
+        turnStartedAt.map { (turnEndedAt ?? .now).timeIntervalSince($0) }
+    }
 
     /// Renames the thread in its CLI's own records (ThreadNames), so the provider's apps show it too.
     /// Returns why it couldn't, or nil.
@@ -543,6 +551,7 @@ final class AgentRuntime {
         currentStep = "Starting"
         statusNote = ""
         turnStartedAt = .now
+        turnEndedAt = nil
         stderrTail.removeAll()
         turnAskedForInput = false
         pendingDenials.removeAll()
@@ -552,6 +561,7 @@ final class AgentRuntime {
     }
 
     private func finishTurn(resultText: String, isError: Bool, permissionDenials: Int = 0) {
+        turnEndedAt = .now
         defer {
             persistState()
             store?.agentTurnEnded(agentID)
@@ -584,6 +594,7 @@ final class AgentRuntime {
     }
 
     private func fail(_ message: String) {
+        turnEndedAt = .now
         status = .error
         currentStep = ""
         statusNote = clip(message)

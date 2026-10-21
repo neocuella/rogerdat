@@ -92,6 +92,25 @@ final class DispatchBrain {
         return clean.isEmpty ? nil : clean
     }
 
+    /// Several runs that finished together, as one radio call: each agent in turn, in this order.
+    func summarize(runs: [(agent: AgentConfig, digest: String)]) async -> String? {
+        let names = runs.map(\.agent.name)
+        let prompt = """
+        \(Radio.join(names)) just finished runs at about the same time. Summarize them for the Chief as one \
+        radio call, one or two sentences per agent and at most 30 words each, in this order: \(names.joined(separator: ", ")). \
+        Start each agent's part with "<name>'s 10-23", say what got done, then the next step if there is one. \
+        Plain words, no markdown, no file paths.
+
+        \(runs.map { "RUN DIGEST: \($0.agent.name)\n\($0.digest)" }.joined(separator: "\n\n"))
+
+        Answer with JSON only: {"say": "..."}
+        """
+        guard let raw = await ask(prompt) else { return nil }
+        let say = (Self.firstJSONObject(in: raw)?["say"] as? String) ?? raw
+        let clean = say.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"")))
+        return clean.isEmpty ? nil : clean
+    }
+
     // MARK: Running the CLI
 
     private static let persona = """
