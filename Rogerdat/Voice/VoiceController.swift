@@ -157,7 +157,7 @@ final class VoiceController {
         if let path = ProcessInfo.processInfo.environment["ROGERDAT_STT_TEST"] {
             dispatcher.dryRun = true
             Task {
-                let hints = store.agents.map(\.name) + ["Dispatch", "Chief"]
+                let hints = speechHints
                 for file in path.split(separator: ",") {
                     let start = Date()
                     do {
@@ -313,6 +313,14 @@ final class VoiceController {
         }
     }
 
+    /// Words the recognizer should expect: agents, Dispatch's own words, and the answers to its questions
+    /// (subscription kinds and emails, projects). Without them "Claude" comes out as "cloud" or "clock".
+    private var speechHints: [String] {
+        let emails = store.accounts.compactMap { $0.label.components(separatedBy: "@").first?.nonEmpty }
+        return store.agents.map(\.name) + ["Dispatch", "Chief"] + Provider.allCases.map(\.displayName)
+            + store.projects.map(\.name) + emails
+    }
+
     private func agentNames(_ ids: [UUID]) -> [String] { ids.compactMap { store.agent($0)?.name } }
 
     func requestAccessibility() { HotkeyMonitor.requestAccessibility() }
@@ -347,7 +355,7 @@ final class VoiceController {
             // The previous recording may still be closing (a few seconds at most): wait for it first.
             while listenerStopping { try? await Task.sleep(for: .milliseconds(50)) }
             do {
-                try await listener.start(contextualStrings: store.agents.map(\.name) + ["Dispatch", "Chief"])
+                try await listener.start(contextualStrings: speechHints)
                 // Given up on (see finish): the Chief has already been told; just let go of the microphone.
                 if micStartAbandoned {
                     micStartAbandoned = false

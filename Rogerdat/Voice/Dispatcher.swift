@@ -73,6 +73,14 @@ final class Dispatcher {
                 actions = [filled]
                 return perform([filled])
             }
+            // Not one of the options as heard (speech mishears names): the brain reads it against the question.
+            if text.split(separator: " ").count <= 6, let question = pending.question,
+               let choice = await brain.choose(question: question, options: options(for: pending), answer: text),
+               let filled = fill(pending, with: choice) {
+                route = .brain
+                actions = [filled]
+                return perform([filled])
+            }
             // A short reply that isn't one of the options: ask again rather than treat it as a command.
             if text.split(separator: " ").count <= 4, DispatchParser.parseCreate(text) == nil {
                 route = .phrase
@@ -432,16 +440,21 @@ final class Dispatcher {
             return (nil, "Create \(name): which subscription?", "Which subscription for \(name), Chief: \(spoken)?")
         }
         pendingCreate = nil
+        // Which subscription is said back, so a misheard answer is caught at once: the kind, or the email's
+        // start when the Chief has several of that kind.
+        let sameKind = store.accounts.filter { $0.provider == account.provider }.count
+        let on = account.provider.displayName
+            + (sameKind > 1 ? " \(account.label.components(separatedBy: "@").first ?? account.label)" : "")
         guard !dryRun else {
-            return (nil, "Create \(name) in \(proj.name) (dry run)", "Copy, Chief. \(name)'s on the board in \(proj.name).")
+            return (nil, "Create \(name) in \(proj.name) on \(on) (dry run)", "Copy, Chief. \(name)'s on the board in \(proj.name), on \(on).")
         }
         let agent = AgentConfig(name: name, accountID: account.id, projectID: proj.id, role: role, onWorkspace: true)
         store.addAgent(agent)
-        var reply = "Copy, Chief. \(name)'s on the board in \(proj.name)."
+        var reply = "Copy, Chief. \(name)'s on the board in \(proj.name), on \(on)."
         var log = "Create \(name) in \(proj.name) on \(account.provider.displayName)"
         if let message, !message.isEmpty {
             store.runtime(for: agent.id).send(message)
-            reply = "Copy, Chief. \(name)'s on the board in \(proj.name) and rolling."
+            reply = "Copy, Chief. \(name)'s on the board in \(proj.name), on \(on), and rolling."
             log += " → \(message)"
         }
         return (agent.id, log, reply)
@@ -469,9 +482,7 @@ final class Dispatcher {
             }
             guard hits.count == 1 else { return nil }
             p.subscription = "id:" + hits[0].id.uuidString   // exactly this one (emails can repeat across kinds)
-        } else if p.subscription == nil, let acc = store.accounts.first(where: {
-            a.contains($0.provider.displayName.lowercased()) || a.contains($0.label.lowercased())
-        }) {
+        } else if p.subscription == nil, let acc = spokenAccount(a) {
             // The kind ("Codex") when it's unique: emails can repeat across kinds.
             let sameKind = store.accounts.filter { $0.provider == acc.provider }.count
             p.subscription = sameKind == 1 ? acc.provider.displayName : acc.label
@@ -479,6 +490,39 @@ final class Dispatcher {
             return nil
         }
         return .create(name: p.name, project: p.project, subscription: p.subscription, role: p.role, message: p.message)
+    }
+
+    /// The subscription an answer names, by kind or email, also when speech misheard the kind a little
+    /// ("cloud" for Claude, "codecs" for Codex, "open code"). nil if it names none, or more than one kind.
+    private func spokenAccount(_ answer: String) -> Account? {
+        if let exact = store.accounts.first(where: {
+            answer.contains($0.provider.displayName.lowercased()) || answer.contains($0.label.lowercased())
+        }) { return exact }
+        let words = answer.split { !$0.isLetter }.map(String.init)
+        let joined = words.joined()
+        let kinds = Set(store.accounts.map(\.provider)).filter { kind in
+            let name = kind.displayName.lowercased()
+            return joined.contains(name) || words.contains { word in
+                Self.soundAlikes[kind, default: []].contains(word) || (word.count >= 5 && AppStore.editDistance(word, name) <= 1)
+            }
+        }
+        guard kinds.count == 1, let kind = kinds.first else { return nil }
+        return store.accounts.first { $0.provider == kind }
+    }
+
+    /// What speech recognition makes of the kinds' names, as heard in Dispatch's log.
+    private static let soundAlikes: [Provider: Set<String>] = [
+        .claude: ["cloud", "clouds", "clawed", "clod", "claud", "clode", "clot", "clock"],
+        .codex: ["codecs", "kodex"],
+    ]
+
+    /// What the pending question offered, as fill() takes it: projects, the emails asked about, or the kinds
+    /// (emails when a kind has several subscriptions).
+    private func options(for pending: PendingCreate) -> [String] {
+        if pending.project == nil { return store.projects.map(\.name) }
+        if !pending.choices.isEmpty { return pending.choices.compactMap { store.account($0)?.label } }
+        let kinds = store.accounts.map(\.provider)
+        return Set(kinds).count == kinds.count ? store.accounts.map(\.provider.displayName) : store.accounts.map(\.label)
     }
 
     /// One agent's state in a sentence.

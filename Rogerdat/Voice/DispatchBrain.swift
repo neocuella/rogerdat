@@ -92,6 +92,22 @@ final class DispatchBrain {
         return clean.isEmpty ? nil : clean
     }
 
+    /// Which of the offered options the Chief's answer means. The answer went through speech recognition,
+    /// which mishears names ("cloud" for Claude). Returns one of `options` exactly, or nil if it's unclear.
+    func choose(question: String, options: [String], answer: String) async -> String? {
+        guard !options.isEmpty else { return nil }
+        let prompt = """
+        You asked the Chief: "\(question)" The options are: \(options.map { "\"\($0)\"" }.joined(separator: ", ")).
+        He answered (by voice, through speech recognition, so names may be misheard as similar-sounding words): \
+        "\(answer)". Which option did he mean? Choose one only if his answer clearly sounds like it, or names it \
+        another way. If it could be more than one, or none, choose none: he'll be asked again.
+
+        Answer with JSON only: {"choice": "<one option exactly as written, or empty>"}
+        """
+        guard let raw = await ask(prompt), let choice = Self.firstJSONObject(in: raw)?["choice"] as? String else { return nil }
+        return options.first { $0.caseInsensitiveCompare(choice.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+    }
+
     /// Several runs that finished together, as one radio call: each agent in turn, in this order.
     func summarize(runs: [(agent: AgentConfig, digest: String)]) async -> String? {
         let names = runs.map(\.agent.name)
