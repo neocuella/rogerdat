@@ -1,6 +1,6 @@
 name: Rogerdat
 options:
-  bundleIdPrefix: com.garageexit
+  bundleIdPrefix: com.rickovelar
   deploymentTarget:
     macOS: "26.0"
 settings:
@@ -20,7 +20,7 @@ targets:
       Release: Config/Signing.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.garageexit.Rogerdat
+        PRODUCT_BUNDLE_IDENTIFIER: com.rickovelar.Rogerdat
         PRODUCT_NAME: Rogerdat
         GENERATE_INFOPLIST_FILE: YES
         # The radio's phosphor green (Phosphor.accent) as the app's accent, for system-drawn controls too.

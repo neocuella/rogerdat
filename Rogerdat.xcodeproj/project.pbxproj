@@ -493,7 +493,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = com.garageexit.Rogerdat;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rickovelar.Rogerdat;
 				PRODUCT_NAME = Rogerdat;
 				SDKROOT = macosx;
 			};
@@ -519,7 +519,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = com.garageexit.Rogerdat;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rickovelar.Rogerdat;
 				PRODUCT_NAME = Rogerdat;
 				SDKROOT = macosx;
 			};
