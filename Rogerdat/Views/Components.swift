@@ -102,7 +102,7 @@ final class PulsingDotView: NSView {
 
 // MARK: Account pill
 
-/// Which subscription an agent runs on: "Codex rick@garageexit.com" in a small capsule.
+/// Which subscription an agent runs on: "Codex you@example.com" in a small capsule.
 /// The email fades out at the pill's edge: the start is enough to tell accounts apart.
 struct AccountPill: View {
     /// Shared with the gauges beside it, so the header's capsules line up.

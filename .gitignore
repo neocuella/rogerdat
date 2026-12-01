@@ -1,4 +1,18 @@
+# Build output
 build/
+DerivedData/
+
+# Xcode per-user state
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# Personal signing settings (see Config/Local.xcconfig.example)
+Config/Local.xcconfig
+
+# macOS
 .DS_Store
+
+# Local secrets, just in case
+.env
+.env.*

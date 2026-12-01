@@ -1,0 +1,16 @@
+// Code signing for Rogerdat.
+//
+// By default the app is signed ad hoc ("Sign to Run Locally"), so it builds on any Mac without an Apple
+// developer account. The catch: macOS treats each ad-hoc build as a new app, so it asks again for
+// Microphone, Speech Recognition and Accessibility after every rebuild.
+//
+// To keep those permissions across rebuilds, sign with your own Apple Development certificate (a free
+// Apple ID team is enough): copy Local.xcconfig.example to Local.xcconfig in this folder and fill in your
+// team ID. Local.xcconfig is git-ignored.
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+PROVISIONING_PROFILE_SPECIFIER =
+
+#include? "Local.xcconfig"

@@ -93,6 +93,7 @@
 		447BF2E4A751BB541EF4B7AE /* AgentFormParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFormParts.swift; sourceTree = "<group>"; };
 		4A8D606BC70C532C2823A008 /* Dispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dispatcher.swift; sourceTree = "<group>"; };
 		4AFD96196E8769382E602DEF /* ThreadNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadNames.swift; sourceTree = "<group>"; };
+		4C73CF8945E9552B5DFA9926 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		4D8B7719A056EB50D593E898 /* RenameThreadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenameThreadSheet.swift; sourceTree = "<group>"; };
 		500E6619941FD56C13F85261 /* LoginSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSession.swift; sourceTree = "<group>"; };
 		5C79633533FF896E77226F04 /* SetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViews.swift; sourceTree = "<group>"; };
@@ -250,6 +251,14 @@
 			path = Voice;
 			sourceTree = "<group>";
 		};
+		70E537A492892FD8F14FE5C2 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				4C73CF8945E9552B5DFA9926 /* Signing.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		8E2D3A00A5B2CEDE5F7C09F2 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
@@ -261,6 +270,7 @@
 		B37EB401BFC629BE6721E9C9 = {
 			isa = PBXGroup;
 			children = (
+				70E537A492892FD8F14FE5C2 /* Config */,
 				2EF2B25104F2AA1DAC619E74 /* Rogerdat */,
 				153921791CCEFD8F8AA6B53A /* Products */,
 			);
@@ -297,7 +307,7 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					7B642EB00D9AF1728E457C58 = {
-						DevelopmentTeam = P72SA5445H;
+						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
 				};
@@ -465,14 +475,12 @@
 		};
 		7BB84C08D4A4F6B66BF46670 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4C73CF8945E9552B5DFA9926 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = P72SA5445H;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -487,21 +495,18 @@
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.garageexit.Rogerdat;
 				PRODUCT_NAME = Rogerdat;
-				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = macosx;
 			};
 			name = Release;
 		};
 		8B53334662E751976FC641DA /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4C73CF8945E9552B5DFA9926 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = P72SA5445H;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -516,7 +521,6 @@
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.garageexit.Rogerdat;
 				PRODUCT_NAME = Rogerdat;
-				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = macosx;
 			};
 			name = Debug;

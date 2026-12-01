@@ -1,0 +1,6 @@
+// Copy to Config/Local.xcconfig (git-ignored) to sign with your own certificate.
+// Find your team ID in Xcode > Settings > Accounts, or in Keychain Access under
+// "Apple Development: <you> (<TEAM ID>)".
+
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = YOUR_TEAM_ID

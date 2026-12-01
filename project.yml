@@ -14,6 +14,10 @@ targets:
     type: application
     platform: macOS
     sources: [Rogerdat]
+    # Signing lives in Config/Signing.xcconfig (ad hoc by default, your own team via Config/Local.xcconfig).
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.garageexit.Rogerdat
@@ -27,11 +31,5 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Your voice commands are transcribed on this Mac to control your agents.
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
-        # Signed with a fixed development certificate (free Apple ID team), so macOS keeps Accessibility and
-        # microphone permission across rebuilds (an ad-hoc signature is a new app to it on every build).
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "Apple Development"
-        DEVELOPMENT_TEAM: P72SA5445H
-        PROVISIONING_PROFILE_SPECIFIER: ""
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
